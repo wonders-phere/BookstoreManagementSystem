@@ -1,7 +1,13 @@
-#include <iostream>
+#include "crow.h"
 
 int main()
 {
-    std::cout << "Library Management System Backend\n";
-    return 0;
+    crow::SimpleApp app;
+
+    CROW_ROUTE(app, "/")([]()
+    {
+        return "Library Management System Backend";
+    });
+
+    app.port(18080).multithreaded().run();
 }
