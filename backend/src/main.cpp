@@ -101,6 +101,41 @@ while ((row = mysql_fetch_row(result)) != nullptr)
         return crow::response(books);
     });
 
+    CROW_ROUTE(app, "/books").methods(crow::HTTPMethod::POST)
+    ([&connection](const crow::request& req)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    std::string title = body["title"].s();
+    std::string author = body["author"].s();
+    std::string isbn = body["isbn"].s();
+    std::string category = body["category"].s();
+
+    double price = body["price"].d();
+    int quantity = body["quantity"].i();
+    int minimum_stock = body["minimum_stock"].i();
+
+    std::string query =
+    "INSERT INTO books "
+    "(title, author, isbn, category, price, quantity, minimum_stock) "
+    "VALUES ('" + title + "', '" + author + "', '" + isbn + "', '" +
+    category + "', " + std::to_string(price) + ", " +
+    std::to_string(quantity) + ", " +
+    std::to_string(minimum_stock) + ")";
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to add book");
+    }
+
+    return crow::response(201, "Book added successfully");
+    });
+
     // Start server
     app.port(18080).multithreaded().run();
 
