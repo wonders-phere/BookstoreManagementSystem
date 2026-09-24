@@ -143,6 +143,70 @@ bool verifyPassword(
         password.length()) == 0;
 }
 
+std::string generateSessionToken()
+{
+    unsigned char token[32];
+    char encoded_token[65];
+
+    randombytes_buf(token, sizeof(token));
+
+    sodium_bin2hex(
+        encoded_token,
+        sizeof(encoded_token),
+        token,
+        sizeof(token)
+    );
+
+    return std::string(encoded_token);
+}
+
+// Token validation
+bool authenticateSession(
+    MYSQL* connection,
+    const std::string& token,
+    int& user_id,
+    std::string& role)
+    {
+    if (token.empty())
+    {
+        return false;
+    }
+
+    std::string query =
+        "SELECT users.user_id, users.role "
+        "FROM sessions "
+        "JOIN users ON sessions.user_id = users.user_id "
+        "WHERE sessions.token = '" +
+        token +
+        "' AND sessions.expires_at > NOW()";
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+        return false;
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return false;
+    }
+
+    MYSQL_ROW row = mysql_fetch_row(result);
+
+    if (row == nullptr)
+    {
+        mysql_free_result(result);
+        return false;
+    }
+
+    user_id = std::stoi(row[0]);
+    role = row[1];
+
+    mysql_free_result(result);
+
+    return true;
+    }
 int main()
 {
     if (sodium_init() < 0)
@@ -861,6 +925,18 @@ while ((row = mysql_fetch_row(result)) != nullptr)
         return crow::response(401, "Invalid username or password");
     }
 
+    // Generate token
+    std::string session_token = generateSessionToken();
+    std::string session_query =
+    "INSERT INTO sessions (user_id, token, expires_at) "
+    "VALUES (" +
+    std::to_string(user_id) + ", '" +
+    session_token + "', DATE_ADD(NOW(), INTERVAL 1 DAY))";
+
+    if (mysql_query(connection, session_query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to create session");
+    }
     crow::json::wvalue response;
 
     response["message"] = "Login successful";
@@ -868,32 +944,7 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     response["full_name"] = std::string(full_name);
     response["username"] = username;
     response["role"] = std::string(role);
-
-    return crow::response(200, response);
-    });
-
-    // Temporary test route to generate password hash
-    CROW_ROUTE(app, "/generate-password-hash").methods(crow::HTTPMethod::POST)
-    ([&](const crow::request& req)
-    {
-    auto body = crow::json::load(req.body);
-
-    if (!body || !body.has("password"))
-    {
-        return crow::response(400, "Password is required");
-    }
-
-    std::string password = body["password"].s();
-
-    std::string hashed_password = hashPassword(password);
-
-    if (hashed_password.empty())
-    {
-        return crow::response(500, "Failed to generate password hash");
-    }
-
-    crow::json::wvalue response;
-    response["password_hash"] = hashed_password;
+    response["token"] = session_token;
 
     return crow::response(200, response);
     });
