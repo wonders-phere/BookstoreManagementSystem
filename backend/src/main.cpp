@@ -234,6 +234,146 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(200, "Book restocked successfully");
     });
 
+    // Sales / Transactions
+    CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
+    ([&connection](const crow::request& req)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    int user_id = body["user_id"].i();
+    auto items = body["items"];
+
+    // process the sale items
+    double total_amount = 0.0;
+
+    for (const auto& item : items)
+    {
+    int book_id = item["book_id"].i();
+    int quantity = item["quantity"].i();
+
+    if (quantity <= 0)
+    {
+        return crow::response(400, "Quantity must be greater than zero");
+    }
+
+    std::string query =
+        "SELECT price, quantity FROM books WHERE book_id = " +
+        std::to_string(book_id);
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+        return crow::response(500, "Failed to check book");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return crow::response(500, "Failed to retrieve book");
+    }
+
+    MYSQL_ROW row = mysql_fetch_row(result);
+
+    if (row == nullptr)
+    {
+        mysql_free_result(result);
+        return crow::response(404, "Book not found");
+    }
+
+    double price = std::stod(row[0]);
+    int available_quantity = std::stoi(row[1]);
+
+    mysql_free_result(result);
+
+    if (quantity > available_quantity)
+    {
+        return crow::response(400, "Insufficient stock");
+    }
+
+    total_amount += price * quantity;
+    }
+
+    std::string transaction_query =
+    "INSERT INTO transactions (user_id, total_amount) VALUES (" +
+    std::to_string(user_id) + ", " +
+    std::to_string(total_amount) + ")";
+
+    if (mysql_query(connection, transaction_query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to create transaction");
+    }
+
+    unsigned long long transaction_id = mysql_insert_id(connection);
+
+    for (const auto& item : items)
+    {
+    int book_id = item["book_id"].i();
+    int quantity = item["quantity"].i();
+
+    // Get the current price
+    std::string price_query =
+        "SELECT price FROM books WHERE book_id = " +
+        std::to_string(book_id);
+
+   if (mysql_query(connection, price_query.c_str()) != 0)   
+    {
+    return crow::response(500, "Failed to retrieve book price");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+    return crow::response(500, "Failed to retrieve book price");
+    }
+
+    MYSQL_ROW row = mysql_fetch_row(result);
+
+    if (row == nullptr)
+    {
+    mysql_free_result(result);
+    return crow::response(404, "Book not found");
+    }
+
+    double price = std::stod(row[0]);
+
+    mysql_free_result(result);
+
+    // Record the item in the transaction
+    std::string item_query =
+        "INSERT INTO transaction_items "
+        "(transaction_id, book_id, quantity, unit_price) VALUES (" +
+        std::to_string(transaction_id) + ", " +
+        std::to_string(book_id) + ", " +
+        std::to_string(quantity) + ", " +
+        std::to_string(price) + ")";
+
+    if (mysql_query(connection, item_query.c_str()) != 0)
+    {
+        return crow::response(500, "Failed to record transaction item");
+    }
+
+    // Reduce stock
+    std::string stock_query =
+        "UPDATE books SET quantity = quantity - " +
+        std::to_string(quantity) +
+        " WHERE book_id = " + std::to_string(book_id);
+
+    if (mysql_query(connection, stock_query.c_str()) != 0)
+    {
+        return crow::response(500, "Failed to update stock");
+    }
+    }
+
+    return crow::response(201, "Transaction completed successfully");
+    
+    });
+
     // Start server
     app.port(18080).multithreaded().run();
 
