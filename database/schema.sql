@@ -60,3 +60,11 @@ CREATE TABLE notifications (
 
     FOREIGN KEY (book_id) REFERENCES books(book_id)
 );
+
+-- Stores consolidated daily low-stock reports generated automatically at the configured end-of-day time.
+CREATE TABLE daily_stock_reports (
+    report_id INT AUTO_INCREMENT PRIMARY KEY,
+    report_message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
