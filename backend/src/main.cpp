@@ -740,6 +740,164 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     
     });
 
+    // Login endpoint
+    CROW_ROUTE(app, "/login").methods(crow::HTTPMethod::POST)
+    ([&connection](const crow::request& req)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    if (!body.has("username") || !body.has("password"))
+    {
+        return crow::response(400, "Username and password are required");
+    }
+
+    std::string username = body["username"].s();
+    std::string password = body["password"].s();
+
+    if (username.empty() || password.empty())
+    {
+        return crow::response(400, "Username and password cannot be empty");
+    }
+
+    MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+    if (statement == nullptr)
+    {
+        return crow::response(500, "Failed to initialize database statement");
+    }
+
+    const char* query =
+        "SELECT user_id, full_name, password_hash, role "
+        "FROM users WHERE username = ?";
+
+    if (mysql_stmt_prepare(statement, query, strlen(query)) != 0)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(500, "Failed to prepare login query");
+    }
+
+    MYSQL_BIND input_bind[1]{};
+
+    input_bind[0].buffer_type = MYSQL_TYPE_STRING;
+    input_bind[0].buffer = username.data();
+    input_bind[0].buffer_length = username.length();
+
+    if (mysql_stmt_bind_param(statement, input_bind) != 0)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(500, "Failed to bind username");
+    }
+
+    if (mysql_stmt_execute(statement) != 0)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(500, "Failed to execute login query");
+    }
+
+    MYSQL_BIND output_bind[4]{};
+
+    int user_id;
+    char full_name[101];
+    char password_hash[256];
+    char role[20];
+
+    unsigned long full_name_length;
+    unsigned long password_hash_length;
+    unsigned long role_length;
+
+    output_bind[0].buffer_type = MYSQL_TYPE_LONG;
+    output_bind[0].buffer = &user_id;
+
+    output_bind[1].buffer_type = MYSQL_TYPE_STRING;
+    output_bind[1].buffer = full_name;
+    output_bind[1].buffer_length = sizeof(full_name);
+    output_bind[1].length = &full_name_length;
+
+    output_bind[2].buffer_type = MYSQL_TYPE_STRING;
+    output_bind[2].buffer = password_hash;
+    output_bind[2].buffer_length = sizeof(password_hash);
+    output_bind[2].length = &password_hash_length;
+
+    output_bind[3].buffer_type = MYSQL_TYPE_STRING;
+    output_bind[3].buffer = role;
+    output_bind[3].buffer_length = sizeof(role);
+    output_bind[3].length = &role_length;
+
+    if (mysql_stmt_bind_result(statement, output_bind) != 0)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(500, "Failed to bind login result");
+    }
+
+    int fetch_result = mysql_stmt_fetch(statement);
+
+    if (fetch_result == MYSQL_NO_DATA)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(401, "Invalid username or password");
+    }
+
+    if (fetch_result != 0)
+    {
+        mysql_stmt_close(statement);
+        return crow::response(500, "Failed to retrieve user");
+    }
+
+    full_name[full_name_length] = '\0';
+    password_hash[password_hash_length] = '\0';
+    role[role_length] = '\0';
+
+    std::string stored_hash(password_hash);
+
+    mysql_stmt_close(statement);
+
+    if (!verifyPassword(password, stored_hash))
+    {
+        return crow::response(401, "Invalid username or password");
+    }
+
+    crow::json::wvalue response;
+
+    response["message"] = "Login successful";
+    response["user_id"] = user_id;
+    response["full_name"] = std::string(full_name);
+    response["username"] = username;
+    response["role"] = std::string(role);
+
+    return crow::response(200, response);
+    });
+
+    // Temporary test route to generate password hash
+    CROW_ROUTE(app, "/generate-password-hash").methods(crow::HTTPMethod::POST)
+    ([&](const crow::request& req)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body || !body.has("password"))
+    {
+        return crow::response(400, "Password is required");
+    }
+
+    std::string password = body["password"].s();
+
+    std::string hashed_password = hashPassword(password);
+
+    if (hashed_password.empty())
+    {
+        return crow::response(500, "Failed to generate password hash");
+    }
+
+    crow::json::wvalue response;
+    response["password_hash"] = hashed_password;
+
+    return crow::response(200, response);
+    });
+
     // Start Notification Scheduler (end of day)
     std::thread stock_checker(dailyStockCheck, connection);
     stock_checker.detach();
