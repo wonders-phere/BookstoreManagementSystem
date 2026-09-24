@@ -7,6 +7,7 @@
 #include <chrono>
 #include <ctime>
 #include <sodium.h>
+#include <vector>
 
 void dailyStockCheck(MYSQL* connection)
 {
@@ -207,6 +208,62 @@ bool authenticateSession(
 
     return true;
     }
+
+// Role checker
+bool hasRole(
+    MYSQL* connection,
+    const std::string& token,
+    const std::string& required_role,
+    int& user_id)
+{
+    std::string role;
+
+    if (!authenticateSession(connection, token, user_id, role))
+    {
+        return false;
+    }
+
+    return role == required_role;
+}
+
+// 
+bool hasAnyRole(
+    MYSQL* connection,
+    const std::string& token,
+    const std::vector<std::string>& allowed_roles,
+    int& user_id)
+{
+    std::string role;
+
+    if (!authenticateSession(connection, token, user_id, role))
+    {
+        return false;
+    }
+
+    for (const auto& allowed_role : allowed_roles)
+    {
+        if (role == allowed_role)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Get token
+std::string getSessionToken(const crow::request& req)
+{
+    std::string authorization =
+        req.get_header_value("Authorization");
+
+    if (authorization.rfind("Bearer ", 0) != 0)
+    {
+        return "";
+    }
+
+    return authorization.substr(7);
+}
 int main()
 {
     if (sodium_init() < 0)
@@ -269,8 +326,29 @@ int main()
     });
 
     // Books endpoint
-    CROW_ROUTE(app, "/books")([&connection]()
+    CROW_ROUTE(app, "/books")([&connection](const crow::request& req)
     {
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+       if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" &&
+            role != "cashier" &&
+            role != "storekeeper")
+            {
+                return crow::response(403, "Access denied");
+            }
         if (mysql_query(
                 connection,
                 "SELECT book_id, title, author, isbn, category, price, quantity, minimum_stock FROM books") != 0)
@@ -287,23 +365,23 @@ int main()
 
         crow::json::wvalue books;
 
-int index = 0;
+        int index = 0;
 
-MYSQL_ROW row;
+        MYSQL_ROW row;
 
-while ((row = mysql_fetch_row(result)) != nullptr)
-{
-    books[index]["book_id"] = std::stoi(row[0]);
-    books[index]["title"] = row[1];
-    books[index]["author"] = row[2];
-    books[index]["isbn"] = row[3];
-    books[index]["category"] = row[4];
-    books[index]["price"] = std::stod(row[5]);
-    books[index]["quantity"] = std::stoi(row[6]);
-    books[index]["minimum_stock"] = std::stoi(row[7]);
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            books[index]["book_id"] = std::stoi(row[0]);
+            books[index]["title"] = row[1];
+            books[index]["author"] = row[2];
+            books[index]["isbn"] = row[3];
+            books[index]["category"] = row[4];
+            books[index]["price"] = std::stod(row[5]);
+            books[index]["quantity"] = std::stoi(row[6]);
+            books[index]["minimum_stock"] = std::stoi(row[7]);
 
-    index++;
-}
+            index++;
+        }
 
         mysql_free_result(result);
 
@@ -313,495 +391,752 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     CROW_ROUTE(app, "/books").methods(crow::HTTPMethod::POST)
     ([&connection](const crow::request& req)
     {
-    auto body = crow::json::load(req.body);
+        std::string token = getSessionToken(req);
 
-    if (!body)
-    {
-        return crow::response(400, "Invalid JSON");
-    }
+        if (token.empty())
+        {
+        return crow::response(401, "Authentication required");
+        }
 
-    std::string title = body["title"].s();
-    std::string author = body["author"].s();
-    std::string isbn = body["isbn"].s();
-    std::string category = body["category"].s();
+        int user_id;
+        std::string role;
 
-    double price = body["price"].d();
-    int quantity = body["quantity"].i();
-    int minimum_stock = body["minimum_stock"].i();
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-    std::string query =
-    "INSERT INTO books "
-    "(title, author, isbn, category, price, quantity, minimum_stock) "
-    "VALUES ('" + title + "', '" + author + "', '" + isbn + "', '" +
-    category + "', " + std::to_string(price) + ", " +
-    std::to_string(quantity) + ", " +
-    std::to_string(minimum_stock) + ")";
+        if (role != "admin" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-    return crow::response(500, "Failed to add book");
-    }
+        auto body = crow::json::load(req.body);
 
-    return crow::response(201, "Book added successfully");
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
+
+        std::string title = body["title"].s();
+        std::string author = body["author"].s();
+        std::string isbn = body["isbn"].s();
+        std::string category = body["category"].s();
+
+        double price = body["price"].d();
+        int quantity = body["quantity"].i();
+        int minimum_stock = body["minimum_stock"].i();
+
+        std::string query =
+        "INSERT INTO books "
+        "(title, author, isbn, category, price, quantity, minimum_stock) "
+        "VALUES ('" + title + "', '" + author + "', '" + isbn + "', '" +
+        category + "', " + std::to_string(price) + ", " +
+        std::to_string(quantity) + ", " +
+        std::to_string(minimum_stock) + ")";
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+        return crow::response(500, "Failed to add book");
+        }
+
+        return crow::response(201, "Book added successfully");
     });
 
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::PUT)
     ([&connection](const crow::request& req, int book_id)
     {
-    auto body = crow::json::load(req.body);
+        std::string token = getSessionToken(req);
 
-    if (!body)
-    {
-        return crow::response(400, "Invalid JSON");
-    }
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-    std::string title = body["title"].s();
-    std::string author = body["author"].s();
-    std::string isbn = body["isbn"].s();
-    std::string category = body["category"].s();
+        int user_id;
+        std::string role;
 
-    double price = body["price"].d();
-    int quantity = body["quantity"].i();
-    int minimum_stock = body["minimum_stock"].i();
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-    std::string query =
-    "UPDATE books SET "
-    "title = '" + title + "', "
-    "author = '" + author + "', "
-    "isbn = '" + isbn + "', "
-    "category = '" + category + "', "
-    "price = " + std::to_string(price) + ", "
-    "quantity = " + std::to_string(quantity) + ", "
-    "minimum_stock = " + std::to_string(minimum_stock) +
-    " WHERE book_id = " + std::to_string(book_id);
+        if (role != "admin" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-    return crow::response(500, "Failed to update book");
-    }
+        auto body = crow::json::load(req.body);
 
-    if (mysql_affected_rows(connection) == 0)
-    {
-    return crow::response(404, "Book not found");
-    }
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
 
-    return crow::response(200, "Book updated successfully");
+        std::string title = body["title"].s();
+        std::string author = body["author"].s();
+        std::string isbn = body["isbn"].s();
+        std::string category = body["category"].s();
+
+        double price = body["price"].d();
+        int quantity = body["quantity"].i();
+        int minimum_stock = body["minimum_stock"].i();
+
+        std::string query =
+        "UPDATE books SET "
+        "title = '" + title + "', "
+        "author = '" + author + "', "
+        "isbn = '" + isbn + "', "
+        "category = '" + category + "', "
+        "price = " + std::to_string(price) + ", "
+        "quantity = " + std::to_string(quantity) + ", "
+        "minimum_stock = " + std::to_string(minimum_stock) +
+        " WHERE book_id = " + std::to_string(book_id);
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to update book");
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(404, "Book not found");
+        }
+
+        return crow::response(200, "Book updated successfully");
     });
 
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::Delete)
-    ([&connection](int book_id)
+    ([&connection](const crow::request& req, int book_id)
     {
-    std::string query =
-        "DELETE FROM books WHERE book_id = " +
-        std::to_string(book_id);
+        std::string token = getSessionToken(req);
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-        return crow::response(500, "Failed to delete book");
-    }
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-    if (mysql_affected_rows(connection) == 0)
-    {
-        return crow::response(404, "Book not found");
-    }
+        int user_id;
+        std::string role;
 
-    return crow::response(200, "Book deleted successfully");
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        std::string query =
+            "DELETE FROM books WHERE book_id = " +
+            std::to_string(book_id);
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to delete book");
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(404, "Book not found");
+        }
+
+        return crow::response(200, "Book deleted successfully");
     });
     
     CROW_ROUTE(app, "/books/<int>/restock").methods(crow::HTTPMethod::POST)
     ([&connection](const crow::request& req, int book_id)
     {
-    auto body = crow::json::load(req.body);
+        std::string token = getSessionToken(req);
 
-    if (!body)
-    {
-        return crow::response(400, "Invalid JSON");
-    }
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-    int restock_quantity = body["quantity"].i();
+        int user_id;
+        std::string role;
 
-    if (restock_quantity <= 0)
-    {
-        return crow::response(400, "Restock quantity must be greater than zero");
-    }
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-    std::string query =
-    "UPDATE books SET quantity = quantity + " +
-    std::to_string(restock_quantity) +
-    " WHERE book_id = " + std::to_string(book_id);
+       if (role != "admin" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-    return crow::response(500, "Failed to restock book");
-    }
+        auto body = crow::json::load(req.body);
 
-    if (mysql_affected_rows(connection) == 0)
-    {
-    return crow::response(404, "Book not found");
-    }
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
 
-    return crow::response(200, "Book restocked successfully");
+        int restock_quantity = body["quantity"].i();
+
+        if (restock_quantity <= 0)
+        {
+            return crow::response(400, "Restock quantity must be greater than zero");
+        }
+
+        std::string query =
+        "UPDATE books SET quantity = quantity + " +
+            std::to_string(restock_quantity) +
+            " WHERE book_id = " + std::to_string(book_id);
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+        return crow::response(500, "Failed to restock book");
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(404, "Book not found");
+        }
+
+        return crow::response(200, "Book restocked successfully");
     });
 
     // End-of-day setting
     CROW_ROUTE(app, "/settings/end-of-day")
-    ([&connection]()
+    ([&connection](const crow::request& req)
     {
-    if (mysql_query(
-            connection,
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+        return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+        if (mysql_query(connection,
             "SELECT setting_value FROM settings WHERE setting_name = 'end_of_day_time'") != 0)
-    {
-        return crow::response(500, "Failed to retrieve end-of-day time");
-    }
+        {
+            return crow::response(500, "Failed to retrieve end-of-day time");
+        }
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* result = mysql_store_result(connection);
 
-    if (result == nullptr)
-    {
-        return crow::response(500, "Failed to retrieve setting");
-    }
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve setting");
+        }
 
-    MYSQL_ROW row = mysql_fetch_row(result);
+        MYSQL_ROW row = mysql_fetch_row(result);
 
-    if (row == nullptr)
-    {
+        if (row == nullptr)
+        {
+            mysql_free_result(result);
+            return crow::response(404, "End-of-day time not found");
+        }
+
+        std::string end_of_day_time = row[0];
+
         mysql_free_result(result);
-        return crow::response(404, "End-of-day time not found");
-    }
 
-    std::string end_of_day_time = row[0];
+        crow::json::wvalue response;
+        response["end_of_day_time"] = end_of_day_time;
 
-    mysql_free_result(result);
-
-    crow::json::wvalue response;
-    response["end_of_day_time"] = end_of_day_time;
-
-    return crow::response(response);
+        return crow::response(response);
     });
 
     // Update end-of-day setting
     CROW_ROUTE(app, "/settings/end-of-day").methods(crow::HTTPMethod::PUT)
     ([&connection](const crow::request& req)
-    {
-    auto body = crow::json::load(req.body);
+    {   
+        std::string token = getSessionToken(req);
 
-    if (!body)
-    {
-        return crow::response(400, "Invalid JSON");
-    }
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-    std::string time = body["time"].s();
+        int user_id;
+        std::string role;
 
-    std::string query =
-        "UPDATE settings SET setting_value = '" +
-        time +
-        "' WHERE setting_name = 'end_of_day_time'";
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-        return crow::response(500, "Failed to update end-of-day time");
-    }
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
 
-    if (mysql_affected_rows(connection) == 0)
-    {
-        return crow::response(404, "End-of-day setting not found");
-    }
+        auto body = crow::json::load(req.body);
 
-    return crow::response(200, "End-of-day time updated successfully");
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
+
+        std::string time = body["time"].s();
+
+        std::string query =
+            "UPDATE settings SET setting_value = '" +
+            time +
+            "' WHERE setting_name = 'end_of_day_time'";
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to update end-of-day time");
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(404, "End-of-day setting not found");
+        }
+
+        return crow::response(200, "End-of-day time updated successfully");
     });
 
     // Low-stock check -- finds books currently at/below minimum stock.
     CROW_ROUTE(app, "/stock-check")
-    ([&connection]()
+    ([&connection](const crow::request& req)
     {
-    if (mysql_query(
-            connection,
+        std::string token = getSessionToken(req);
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" && role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+        if (mysql_query(connection,
             "SELECT book_id, title, quantity, minimum_stock "
             "FROM books WHERE quantity <= minimum_stock") != 0)
-    {
-        return crow::response(500, "Failed to check stock");
-    }
+        {
+            return crow::response(500, "Failed to check stock");
+        }
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* result = mysql_store_result(connection);
 
-    if (result == nullptr)
-    {
-        return crow::response(500, "Failed to retrieve stock data");
-    }
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve stock data");
+        }
 
-    crow::json::wvalue low_stock_books;
+        crow::json::wvalue low_stock_books;
 
-    int index = 0;
+        int index = 0;
 
-    MYSQL_ROW row;
+        MYSQL_ROW row;
 
-    while ((row = mysql_fetch_row(result)) != nullptr)
-    {
-        low_stock_books[index]["book_id"] = std::stoi(row[0]);
-        low_stock_books[index]["title"] = row[1];
-        low_stock_books[index]["quantity"] = std::stoi(row[2]);
-        low_stock_books[index]["minimum_stock"] = std::stoi(row[3]);
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            low_stock_books[index]["book_id"] = std::stoi(row[0]);
+            low_stock_books[index]["title"] = row[1];
+            low_stock_books[index]["quantity"] = std::stoi(row[2]);
+            low_stock_books[index]["minimum_stock"] = std::stoi(row[3]);
 
-        index++;
-    }
+            index++;
+        }
 
-    mysql_free_result(result);
+        mysql_free_result(result);
 
-    return crow::response(low_stock_books);
+        return crow::response(low_stock_books);
     });
 
     // Generate a current stock report
     CROW_ROUTE(app, "/stock-report")
-    ([&connection]()
+    ([&connection](const crow::request& req)
     {
-    if (mysql_query(
-            connection,
+        std::string token = getSessionToken(req);
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" && role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+        if (mysql_query(connection,
             "SELECT title, quantity FROM books WHERE quantity <= minimum_stock") != 0)
-    {
-        return crow::response(500, "Failed to generate stock report");
-    }
+        {
+            return crow::response(500, "Failed to generate stock report");
+        }
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* result = mysql_store_result(connection);
 
-    if (result == nullptr)
-    {
-        return crow::response(500, "Failed to retrieve stock report");
-    }
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve stock report");
+        }
 
-    crow::json::wvalue report;
+        crow::json::wvalue report;
 
-    report["title"] = "Books almost out of stock";
+        report["title"] = "Books almost out of stock";
 
-    int index = 0;
+        int index = 0;
 
-    MYSQL_ROW row;
+        MYSQL_ROW row;
 
-    while ((row = mysql_fetch_row(result)) != nullptr)
-    {
-        report["books"][index]["title"] = row[0];
-        report["books"][index]["quantity"] = std::stoi(row[1]);
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            report["books"][index]["title"] = row[0];
+            report["books"][index]["quantity"] = std::stoi(row[1]);
 
-        index++;
-    }
+            index++;
+        }
 
-    mysql_free_result(result);
+        mysql_free_result(result);
 
-    return crow::response(report);
+        return crow::response(report);
     });
 
     // Retrieve the saved automatic daily reports
     CROW_ROUTE(app, "/daily-stock-report")
-    ([&connection]()
+    ([&connection](const crow::request& req)
     {
-    if (mysql_query(
-            connection,
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" && role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+        if (mysql_query(connection,
             "SELECT report_id, report_message, is_read, created_at "
             "FROM daily_stock_reports "
             "ORDER BY created_at DESC") != 0)
-    {
-        return crow::response(500, "Failed to retrieve daily stock reports");
-    }
+        {
+            return crow::response(500, "Failed to retrieve daily stock reports");
+        }
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* result = mysql_store_result(connection);
 
-    if (result == nullptr)
-    {
-        return crow::response(500, "Failed to retrieve reports");
-    }
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve reports");
+        }
 
-    crow::json::wvalue reports;
+        crow::json::wvalue reports;
 
-    int index = 0;
+        int index = 0;
 
-    MYSQL_ROW row;
+        MYSQL_ROW row;
 
-    while ((row = mysql_fetch_row(result)) != nullptr)
-    {
-        reports[index]["report_id"] = std::stoi(row[0]);
-        reports[index]["report_message"] = row[1];
-        reports[index]["is_read"] = std::stoi(row[2]);
-        reports[index]["created_at"] = row[3];
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            reports[index]["report_id"] = std::stoi(row[0]);
+            reports[index]["report_message"] = row[1];
+            reports[index]["is_read"] = std::stoi(row[2]);
+            reports[index]["created_at"] = row[3];
 
-        index++;
-    }
+            index++;
+        }
 
-    mysql_free_result(result);
+        mysql_free_result(result);
 
-    return crow::response(reports);
+        return crow::response(reports);
     });
 
     // Sales / Transactions
     CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
     ([&connection](const crow::request& req)
     {
-    auto body = crow::json::load(req.body);
+        std::string token = getSessionToken(req);
 
-    if (!body)
-    {
-        return crow::response(400, "Invalid JSON");
-    }
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-    int user_id = body["user_id"].i();
-    auto items = body["items"];
+        int authenticated_user_id;
+        std::string role;
 
-    // process the sale items
-    double total_amount = 0.0;
+        if (!authenticateSession(connection, token, authenticated_user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-    for (const auto& item : items)
-    {
-    int book_id = item["book_id"].i();
-    int quantity = item["quantity"].i();
+        if (role != "admin" && role != "cashier")
+        {
+            return crow::response(403, "Access denied");
+        }
+        auto body = crow::json::load(req.body);
 
-    if (quantity <= 0)
-    {
-        return crow::response(400, "Quantity must be greater than zero");
-    }
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
 
-    std::string query =
-        "SELECT price, quantity FROM books WHERE book_id = " +
-        std::to_string(book_id);
+        auto items = body["items"];
 
-    if (mysql_query(connection, query.c_str()) != 0)
-    {
-        return crow::response(500, "Failed to check book");
-    }
+        // process the sale items
+        double total_amount = 0.0;
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        for (const auto& item : items)
+        {
+            int book_id = item["book_id"].i();
+            int quantity = item["quantity"].i();
 
-    if (result == nullptr)
-    {
-        return crow::response(500, "Failed to retrieve book");
-    }
+            if (quantity <= 0)
+            {
+                return crow::response(400, "Quantity must be greater than zero");
+            }
 
-    MYSQL_ROW row = mysql_fetch_row(result);
+            std::string query =
+            "SELECT price, quantity FROM books WHERE book_id = " +
+            std::to_string(book_id);
 
-    if (row == nullptr)
-    {
-        mysql_free_result(result);
-        return crow::response(404, "Book not found");
-    }
+            if (mysql_query(connection, query.c_str()) != 0)
+            {
+                return crow::response(500, "Failed to check book");
+            }
 
-    double price = std::stod(row[0]);
-    int available_quantity = std::stoi(row[1]);
+            MYSQL_RES* result = mysql_store_result(connection);
 
-    mysql_free_result(result);
+            if (result == nullptr)
+            {
+                return crow::response(500, "Failed to retrieve book");
+            }
 
-    if (quantity > available_quantity)
-    {
-        return crow::response(400, "Insufficient stock");
-    }
+            MYSQL_ROW row = mysql_fetch_row(result);
 
-    total_amount += price * quantity;
-    }
+            if (row == nullptr)
+            {
+                mysql_free_result(result);
+                return crow::response(404, "Book not found");
+            }
 
-    std::string transaction_query =
-    "INSERT INTO transactions (user_id, total_amount) VALUES (" +
-    std::to_string(user_id) + ", " +
-    std::to_string(total_amount) + ")";
+            double price = std::stod(row[0]);
+            int available_quantity = std::stoi(row[1]);
 
-    if (mysql_query(connection, transaction_query.c_str()) != 0)
-    {
-    return crow::response(500, "Failed to create transaction");
-    }
+            mysql_free_result(result);
 
-    unsigned long long transaction_id = mysql_insert_id(connection);
+            if (quantity > available_quantity)
+            {
+                return crow::response(400, "Insufficient stock");
+            }
 
-    for (const auto& item : items)
-    {
-    int book_id = item["book_id"].i();
-    int quantity = item["quantity"].i();
+            total_amount += price * quantity;
+        }
 
-    // Get the current price
-    std::string price_query =
-        "SELECT price FROM books WHERE book_id = " +
-        std::to_string(book_id);
+        std::string transaction_query =
+        "INSERT INTO transactions (user_id, total_amount) VALUES (" +
+        std::to_string(authenticated_user_id) + ", " +
+        std::to_string(total_amount) + ")";
 
-   if (mysql_query(connection, price_query.c_str()) != 0)   
-    {
-    return crow::response(500, "Failed to retrieve book price");
-    }
+        if (mysql_query(connection, transaction_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to create transaction");
+        }
 
-    MYSQL_RES* result = mysql_store_result(connection);
+        unsigned long long transaction_id = mysql_insert_id(connection);
 
-    if (result == nullptr)
-    {
-    return crow::response(500, "Failed to retrieve book price");
-    }
+        for (const auto& item : items)
+        {
+            int book_id = item["book_id"].i();
+            int quantity = item["quantity"].i();
 
-    MYSQL_ROW row = mysql_fetch_row(result);
+            // Get the current price
+            std::string price_query =
+            "SELECT price FROM books WHERE book_id = " +
+            std::to_string(book_id);
 
-    if (row == nullptr)
-    {
-    mysql_free_result(result);
-    return crow::response(404, "Book not found");
-    }
+            if (mysql_query(connection, price_query.c_str()) != 0)   
+            {
+                return crow::response(500, "Failed to retrieve book price");
+            }
 
-    double price = std::stod(row[0]);
+            MYSQL_RES* result = mysql_store_result(connection);
 
-    mysql_free_result(result);
+            if (result == nullptr)
+            {
+            return crow::response(500, "Failed to retrieve book price");
+            }
 
-    // Record the item in the transaction
-    std::string item_query =
-        "INSERT INTO transaction_items "
-        "(transaction_id, book_id, quantity, unit_price) VALUES (" +
-        std::to_string(transaction_id) + ", " +
-        std::to_string(book_id) + ", " +
-        std::to_string(quantity) + ", " +
-        std::to_string(price) + ")";
+            MYSQL_ROW row = mysql_fetch_row(result);
 
-    if (mysql_query(connection, item_query.c_str()) != 0)
-    {
-        return crow::response(500, "Failed to record transaction item");
-    }
+            if (row == nullptr)
+            {
+            mysql_free_result(result);
+            return crow::response(404, "Book not found");
+            }
 
-    // Reduce stock
-    std::string stock_query =
-        "UPDATE books SET quantity = quantity - " +
-        std::to_string(quantity) +
-        " WHERE book_id = " + std::to_string(book_id);
+            double price = std::stod(row[0]);
 
-    if (mysql_query(connection, stock_query.c_str()) != 0)
-    {
-        return crow::response(500, "Failed to update stock");
-    }
-    // Check if the book is now out of stock
-    std::string stock_check_query =
-    "SELECT title, quantity FROM books WHERE book_id = " +
-    std::to_string(book_id);
+            mysql_free_result(result);
 
-    if (mysql_query(connection, stock_check_query.c_str()) != 0)
-    {
-    return crow::response(500, "Failed to check updated stock");
-    }
+            // Record the item in the transaction
+            std::string item_query =
+            "INSERT INTO transaction_items "
+            "(transaction_id, book_id, quantity, unit_price) VALUES (" +
+            std::to_string(transaction_id) + ", " +
+            std::to_string(book_id) + ", " +
+            std::to_string(quantity) + ", " +
+            std::to_string(price) + ")";
 
-    MYSQL_RES* stock_result = mysql_store_result(connection);
+            if (mysql_query(connection, item_query.c_str()) != 0)
+            {
+                return crow::response(500, "Failed to record transaction item");
+            }
 
-    if (stock_result == nullptr)
-    {
-    return crow::response(500, "Failed to retrieve updated stock");
-    }
+            // Reduce stock
+            std::string stock_query =
+            "UPDATE books SET quantity = quantity - " +
+            std::to_string(quantity) +
+            " WHERE book_id = " + std::to_string(book_id);
 
-    MYSQL_ROW stock_row = mysql_fetch_row(stock_result);
+            if (mysql_query(connection, stock_query.c_str()) != 0)
+            {
+                return crow::response(500, "Failed to update stock");
+            }
+            // Check if the book is now out of stock
+            std::string stock_check_query =
+            "SELECT title, quantity FROM books WHERE book_id = " +
+            std::to_string(book_id);
 
-    if (stock_row != nullptr && std::stoi(stock_row[1]) == 0)
-    {
-    std::string notification_query =
-        "INSERT INTO notifications (book_id, message) VALUES (" +
-        std::to_string(book_id) + ", '" +
-        std::string(stock_row[0]) + " is out of stock.')";
+            if (mysql_query(connection, stock_check_query.c_str()) != 0)
+            {
+                return crow::response(500, "Failed to check updated stock");
+            }
 
-    if (mysql_query(connection, notification_query.c_str()) != 0)
-    {
-        mysql_free_result(stock_result);
-        return crow::response(500, "Failed to create notification");
-    }
-    }
+            MYSQL_RES* stock_result = mysql_store_result(connection);
 
-    mysql_free_result(stock_result);
-    }
+            if (stock_result == nullptr)
+            {
+                return crow::response(500, "Failed to retrieve updated stock");
+            }
 
-    return crow::response(201, "Transaction completed successfully");
+            MYSQL_ROW stock_row = mysql_fetch_row(stock_result);
+
+            if (stock_row != nullptr && std::stoi(stock_row[1]) == 0)
+            {
+                std::string notification_query =
+                "INSERT INTO notifications (book_id, message) VALUES (" +
+                std::to_string(book_id) + ", '" +
+                std::string(stock_row[0]) + " is out of stock.')";
+
+                if (mysql_query(connection, notification_query.c_str()) != 0)
+                {
+                    mysql_free_result(stock_result);
+                    return crow::response(500, "Failed to create notification");
+                }
+            }   
+
+            mysql_free_result(stock_result);
+        }
+
+        return crow::response(201, "Transaction completed successfully");
     
+    });
+
+
+    // Notifications
+    CROW_ROUTE(app, "/notifications")
+    ([&connection](const crow::request& req)
+    {
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" &&
+            role != "cashier" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        if (mysql_query(
+            connection,
+            "SELECT notification_id, book_id, message, is_read, created_at "
+            "FROM notifications "
+            "ORDER BY created_at DESC") != 0)
+        {
+            return crow::response(500, "Failed to retrieve notifications");
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve notification data");
+        }
+
+        crow::json::wvalue notifications;
+
+        int index = 0;
+
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            notifications[index]["notification_id"] = std::stoi(row[0]);
+            notifications[index]["book_id"] = std::stoi(row[1]);
+            notifications[index]["message"] = row[2];
+            notifications[index]["is_read"] = std::stoi(row[3]);
+            notifications[index]["created_at"] = row[4];
+
+            index++;
+        }
+
+        mysql_free_result(result);
+
+        return crow::response(notifications);
     });
 
     // Login endpoint
