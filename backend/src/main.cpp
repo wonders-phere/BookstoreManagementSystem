@@ -301,6 +301,46 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(200, "End-of-day time updated successfully");
     });
 
+    // Low-stock check
+    CROW_ROUTE(app, "/stock-check")
+    ([&connection]()
+    {
+    if (mysql_query(
+            connection,
+            "SELECT book_id, title, quantity, minimum_stock "
+            "FROM books WHERE quantity <= minimum_stock") != 0)
+    {
+        return crow::response(500, "Failed to check stock");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return crow::response(500, "Failed to retrieve stock data");
+    }
+
+    crow::json::wvalue low_stock_books;
+
+    int index = 0;
+
+    MYSQL_ROW row;
+
+    while ((row = mysql_fetch_row(result)) != nullptr)
+    {
+        low_stock_books[index]["book_id"] = std::stoi(row[0]);
+        low_stock_books[index]["title"] = row[1];
+        low_stock_books[index]["quantity"] = std::stoi(row[2]);
+        low_stock_books[index]["minimum_stock"] = std::stoi(row[3]);
+
+        index++;
+    }
+
+    mysql_free_result(result);
+
+    return crow::response(low_stock_books);
+    });
+
     // Sales / Transactions
     CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
     ([&connection](const crow::request& req)
