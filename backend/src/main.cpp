@@ -3,6 +3,116 @@
 #include "crow.h"
 #include <string>
 #include <cstdlib>
+#include <thread>
+#include <chrono>
+#include <ctime>
+
+void dailyStockCheck(MYSQL* connection)
+{
+    std::string last_checked_date = "";
+
+    while (true)
+    {
+        std::this_thread::sleep_for(std::chrono::seconds(30));
+
+        // Get current local time
+        std::time_t now = std::time(nullptr);
+        std::tm* local_time = std::localtime(&now);
+
+        char current_time[9];
+        char current_date[11];
+
+        std::strftime(current_time, sizeof(current_time), "%H:%M:%S", local_time);
+        std::strftime(current_date, sizeof(current_date), "%Y-%m-%d", local_time);
+
+        // Get the configured end-of-day time
+        if (mysql_query(
+                connection,
+                "SELECT setting_value FROM settings "
+                "WHERE setting_name = 'end_of_day_time'") != 0)
+        {
+            continue;
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            continue;
+        }
+
+        MYSQL_ROW row = mysql_fetch_row(result);
+
+        if (row == nullptr)
+        {
+            mysql_free_result(result);
+            continue;
+        }
+
+        std::string end_of_day_time = row[0];
+
+        mysql_free_result(result);
+
+        // Run the check once when the configured time is reached
+        if (std::string(current_time) >= end_of_day_time &&
+            last_checked_date != current_date)
+        {
+            if (mysql_query(
+                    connection,
+                    "SELECT title, quantity FROM books "
+                    "WHERE quantity <= minimum_stock") == 0)
+            {
+                MYSQL_RES* stock_result = mysql_store_result(connection);
+
+                if (stock_result != nullptr)
+                {
+                    std::string report_message = "Books almost out of stock\n";
+
+                    int report_index = 1;
+
+                    MYSQL_ROW stock_row;
+
+                    while ((stock_row = mysql_fetch_row(stock_result)) != nullptr)
+                    {
+                        report_message +=
+                        std::to_string(report_index) + ". " +
+                        std::string(stock_row[0]) + ": " +
+                        std::string(stock_row[1]) + "\n";
+
+                        report_index++;
+                        }
+
+                    mysql_free_result(stock_result);
+
+                    if (report_index > 1)
+                    {
+                        std::string escaped_message = report_message;
+
+                        // Replace single quotes so the SQL string remains valid
+                        size_t position = 0;
+
+                        while ((position = escaped_message.find("'", position)) != std::string::npos)
+                        {
+                        escaped_message.insert(position, "'");
+                        position += 2;
+                        }
+
+                        std::string report_query =
+                            "INSERT INTO daily_stock_reports (report_message) VALUES ('" +
+                            escaped_message + "')";
+
+                        if (mysql_query(connection, report_query.c_str()) != 0)
+                        {
+                            std::cerr << "Failed to save daily stock report\n";
+                        }
+                    }
+                }
+            }
+
+            last_checked_date = current_date;
+        }
+    }
+}
 
 int main()
 {
@@ -301,7 +411,7 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(200, "End-of-day time updated successfully");
     });
 
-    // Low-stock check
+    // Low-stock check -- finds books currently at/below minimum stock.
     CROW_ROUTE(app, "/stock-check")
     ([&connection]()
     {
@@ -339,6 +449,86 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     mysql_free_result(result);
 
     return crow::response(low_stock_books);
+    });
+
+    // Generate a current stock report
+    CROW_ROUTE(app, "/stock-report")
+    ([&connection]()
+    {
+    if (mysql_query(
+            connection,
+            "SELECT title, quantity FROM books WHERE quantity <= minimum_stock") != 0)
+    {
+        return crow::response(500, "Failed to generate stock report");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return crow::response(500, "Failed to retrieve stock report");
+    }
+
+    crow::json::wvalue report;
+
+    report["title"] = "Books almost out of stock";
+
+    int index = 0;
+
+    MYSQL_ROW row;
+
+    while ((row = mysql_fetch_row(result)) != nullptr)
+    {
+        report["books"][index]["title"] = row[0];
+        report["books"][index]["quantity"] = std::stoi(row[1]);
+
+        index++;
+    }
+
+    mysql_free_result(result);
+
+    return crow::response(report);
+    });
+
+    // Retrieve the saved automatic daily reports
+    CROW_ROUTE(app, "/daily-stock-report")
+    ([&connection]()
+    {
+    if (mysql_query(
+            connection,
+            "SELECT report_id, report_message, is_read, created_at "
+            "FROM daily_stock_reports "
+            "ORDER BY created_at DESC") != 0)
+    {
+        return crow::response(500, "Failed to retrieve daily stock reports");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return crow::response(500, "Failed to retrieve reports");
+    }
+
+    crow::json::wvalue reports;
+
+    int index = 0;
+
+    MYSQL_ROW row;
+
+    while ((row = mysql_fetch_row(result)) != nullptr)
+    {
+        reports[index]["report_id"] = std::stoi(row[0]);
+        reports[index]["report_message"] = row[1];
+        reports[index]["is_read"] = std::stoi(row[2]);
+        reports[index]["created_at"] = row[3];
+
+        index++;
+    }
+
+    mysql_free_result(result);
+
+    return crow::response(reports);
     });
 
     // Sales / Transactions
@@ -475,11 +665,49 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     {
         return crow::response(500, "Failed to update stock");
     }
+    // Check if the book is now out of stock
+    std::string stock_check_query =
+    "SELECT title, quantity FROM books WHERE book_id = " +
+    std::to_string(book_id);
+
+    if (mysql_query(connection, stock_check_query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to check updated stock");
+    }
+
+    MYSQL_RES* stock_result = mysql_store_result(connection);
+
+    if (stock_result == nullptr)
+    {
+    return crow::response(500, "Failed to retrieve updated stock");
+    }
+
+    MYSQL_ROW stock_row = mysql_fetch_row(stock_result);
+
+    if (stock_row != nullptr && std::stoi(stock_row[1]) == 0)
+    {
+    std::string notification_query =
+        "INSERT INTO notifications (book_id, message) VALUES (" +
+        std::to_string(book_id) + ", '" +
+        std::string(stock_row[0]) + " is out of stock.')";
+
+    if (mysql_query(connection, notification_query.c_str()) != 0)
+    {
+        mysql_free_result(stock_result);
+        return crow::response(500, "Failed to create notification");
+    }
+    }
+
+    mysql_free_result(stock_result);
     }
 
     return crow::response(201, "Transaction completed successfully");
     
     });
+
+    // Start Notification Scheduler (end of day)
+    std::thread stock_checker(dailyStockCheck, connection);
+    stock_checker.detach();
 
     // Start server
     app.port(18080).multithreaded().run();
