@@ -199,6 +199,41 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(200, "Book deleted successfully");
     });
     
+    CROW_ROUTE(app, "/books/<int>/restock").methods(crow::HTTPMethod::POST)
+    ([&connection](const crow::request& req, int book_id)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    int restock_quantity = body["quantity"].i();
+
+    if (restock_quantity <= 0)
+    {
+        return crow::response(400, "Restock quantity must be greater than zero");
+    }
+
+    std::string query =
+    "UPDATE books SET quantity = quantity + " +
+    std::to_string(restock_quantity) +
+    " WHERE book_id = " + std::to_string(book_id);
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to restock book");
+    }
+
+    if (mysql_affected_rows(connection) == 0)
+    {
+    return crow::response(404, "Book not found");
+    }
+
+    return crow::response(200, "Book restocked successfully");
+    });
+
     // Start server
     app.port(18080).multithreaded().run();
 
