@@ -136,6 +136,69 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(201, "Book added successfully");
     });
 
+    CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::PUT)
+    ([&connection](const crow::request& req, int book_id)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    std::string title = body["title"].s();
+    std::string author = body["author"].s();
+    std::string isbn = body["isbn"].s();
+    std::string category = body["category"].s();
+
+    double price = body["price"].d();
+    int quantity = body["quantity"].i();
+    int minimum_stock = body["minimum_stock"].i();
+
+    std::string query =
+    "UPDATE books SET "
+    "title = '" + title + "', "
+    "author = '" + author + "', "
+    "isbn = '" + isbn + "', "
+    "category = '" + category + "', "
+    "price = " + std::to_string(price) + ", "
+    "quantity = " + std::to_string(quantity) + ", "
+    "minimum_stock = " + std::to_string(minimum_stock) +
+    " WHERE book_id = " + std::to_string(book_id);
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+    return crow::response(500, "Failed to update book");
+    }
+
+    if (mysql_affected_rows(connection) == 0)
+    {
+    return crow::response(404, "Book not found");
+    }
+
+    return crow::response(200, "Book updated successfully");
+    });
+
+    CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::Delete)
+    ([&connection](int book_id)
+    {
+    std::string query =
+        "DELETE FROM books WHERE book_id = " +
+        std::to_string(book_id);
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+        return crow::response(500, "Failed to delete book");
+    }
+
+    if (mysql_affected_rows(connection) == 0)
+    {
+        return crow::response(404, "Book not found");
+    }
+
+    return crow::response(200, "Book deleted successfully");
+    });
+    
     // Start server
     app.port(18080).multithreaded().run();
 
