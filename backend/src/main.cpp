@@ -6,6 +6,7 @@
 #include <thread>
 #include <chrono>
 #include <ctime>
+#include <sodium.h>
 
 void dailyStockCheck(MYSQL* connection)
 {
@@ -114,8 +115,42 @@ void dailyStockCheck(MYSQL* connection)
     }
 }
 
+// Password Functions
+std::string hashPassword(const std::string& password)
+{
+    char hashed_password[crypto_pwhash_STRBYTES];
+
+    if (crypto_pwhash_str(
+            hashed_password,
+            password.c_str(),
+            password.length(),
+            crypto_pwhash_OPSLIMIT_INTERACTIVE,
+            crypto_pwhash_MEMLIMIT_INTERACTIVE) != 0)
+    {
+        return "";
+    }
+
+    return std::string(hashed_password);
+}
+
+bool verifyPassword(
+    const std::string& password,
+    const std::string& hashed_password)
+{
+    return crypto_pwhash_str_verify(
+        hashed_password.c_str(),
+        password.c_str(),
+        password.length()) == 0;
+}
+
 int main()
 {
+    if (sodium_init() < 0)
+    {
+    std::cerr << "Failed to initialize libsodium\n";
+    return 1;
+    }
+
     // 1. Initialize MySQL
     MYSQL* connection = mysql_init(nullptr);
 
