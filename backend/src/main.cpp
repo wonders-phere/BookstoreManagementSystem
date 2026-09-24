@@ -234,6 +234,73 @@ while ((row = mysql_fetch_row(result)) != nullptr)
     return crow::response(200, "Book restocked successfully");
     });
 
+    // End-of-day setting
+    CROW_ROUTE(app, "/settings/end-of-day")
+    ([&connection]()
+    {
+    if (mysql_query(
+            connection,
+            "SELECT setting_value FROM settings WHERE setting_name = 'end_of_day_time'") != 0)
+    {
+        return crow::response(500, "Failed to retrieve end-of-day time");
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        return crow::response(500, "Failed to retrieve setting");
+    }
+
+    MYSQL_ROW row = mysql_fetch_row(result);
+
+    if (row == nullptr)
+    {
+        mysql_free_result(result);
+        return crow::response(404, "End-of-day time not found");
+    }
+
+    std::string end_of_day_time = row[0];
+
+    mysql_free_result(result);
+
+    crow::json::wvalue response;
+    response["end_of_day_time"] = end_of_day_time;
+
+    return crow::response(response);
+    });
+
+    // Update end-of-day setting
+    CROW_ROUTE(app, "/settings/end-of-day").methods(crow::HTTPMethod::PUT)
+    ([&connection](const crow::request& req)
+    {
+    auto body = crow::json::load(req.body);
+
+    if (!body)
+    {
+        return crow::response(400, "Invalid JSON");
+    }
+
+    std::string time = body["time"].s();
+
+    std::string query =
+        "UPDATE settings SET setting_value = '" +
+        time +
+        "' WHERE setting_name = 'end_of_day_time'";
+
+    if (mysql_query(connection, query.c_str()) != 0)
+    {
+        return crow::response(500, "Failed to update end-of-day time");
+    }
+
+    if (mysql_affected_rows(connection) == 0)
+    {
+        return crow::response(404, "End-of-day setting not found");
+    }
+
+    return crow::response(200, "End-of-day time updated successfully");
+    });
+
     // Sales / Transactions
     CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
     ([&connection](const crow::request& req)
