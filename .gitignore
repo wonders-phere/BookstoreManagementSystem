@@ -1,3 +1,5 @@
 backend/build/
 .env
 *.env
+# Ignore local Visual Studio Code workspace settings
+.vscode/
