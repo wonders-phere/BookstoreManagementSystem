@@ -37,8 +37,10 @@ loginForm.addEventListener("submit", async function (event) {
             localStorage.setItem("fullName", data.full_name);
             localStorage.setItem("userId", data.user_id);
 
-            loginMessage.textContent = "Login successful.";
+           loginMessage.textContent = "Login successful.";
             console.log("Logged in as:", data.role);
+            // Redirects user to their dashboards
+            window.location.href = "dashboard.html";
 
 
         }

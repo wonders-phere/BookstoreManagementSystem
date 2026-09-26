@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Bookstore Management System</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <main class="dashboard-container">
+
+        <section class="dashboard-card">
+
+            <h1>Bookstore Management System</h1>
+
+            <h2 id="welcomeMessage"></h2>
+
+            <p id="userRole"></p>
+
+            <button id="logoutButton">
+                Logout
+            </button>
+
+        </section>
+
+    </main>
+
+    <script>
+        const sessionToken = localStorage.getItem("sessionToken");
+
+        if (!sessionToken) {
+            window.location.href = "index.html";
+        }
+
+        const fullName = localStorage.getItem("fullName");
+        const role = localStorage.getItem("userRole");
+
+        document.getElementById("welcomeMessage").textContent =
+            `Welcome, ${fullName}`;
+
+        document.getElementById("userRole").textContent =
+            `Role: ${role}`;
+
+        document.getElementById("logoutButton").addEventListener("click", function () {
+            localStorage.clear();
+            window.location.href = "index.html";
+        });
+    </script>
+
+</body>
+</html>
