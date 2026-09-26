@@ -8,6 +8,7 @@
 #include <ctime>
 #include <sodium.h>
 #include <vector>
+#include <crow/middlewares/cors.h>
 
 void dailyStockCheck(MYSQL* connection)
 {
@@ -316,8 +317,19 @@ int main()
     std::cout << "MySQL Database Connection Verified Successfully!"
               << std::endl;
 
-    // 3. Start Crow
-    crow::SimpleApp app;
+    // 3. Start Crow and allow browser CORS authentication
+    crow::App<crow::CORSHandler> app;
+    auto& cors = app.get_middleware<crow::CORSHandler>();
+
+    cors.global()
+    .origin("*")
+    .methods(
+        crow::HTTPMethod::GET,
+        crow::HTTPMethod::POST,
+        crow::HTTPMethod::PUT,
+        crow::HTTPMethod::DELETE
+    )
+    .headers("Content-Type", "Authorization");
 
     // Root endpoint
     CROW_ROUTE(app, "/")([]()
