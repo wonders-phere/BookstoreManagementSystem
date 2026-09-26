@@ -327,7 +327,7 @@ int main()
         crow::HTTPMethod::GET,
         crow::HTTPMethod::POST,
         crow::HTTPMethod::PUT,
-        crow::HTTPMethod::DELETE
+        crow::HTTPMethod::Delete
     )
     .headers("Content-Type", "Authorization");
 
