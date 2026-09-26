@@ -9,45 +9,54 @@
 
 <body>
 
-    <main class="dashboard-container">
+    <div class="dashboard-layout">
 
-        <section class="dashboard-card">
+        <aside class="sidebar">
 
-            <h1>Bookstore Management System</h1>
+            <h2>Bookstore</h2>
 
-            <h2 id="welcomeMessage"></h2>
-
-            <p id="userRole"></p>
+            <nav id="navigation"></nav>
 
             <button id="logoutButton">
                 Logout
             </button>
 
-        </section>
+        </aside>
 
-    </main>
 
-    <script>
-        const sessionToken = localStorage.getItem("sessionToken");
+        <main class="dashboard-main">
 
-        if (!sessionToken) {
-            window.location.href = "index.html";
-        }
+            <header class="dashboard-header">
 
-        const fullName = localStorage.getItem("fullName");
-        const role = localStorage.getItem("userRole");
+                <div>
+                    <h1>Dashboard</h1>
+                    <p id="welcomeMessage"></p>
+                </div>
 
-        document.getElementById("welcomeMessage").textContent =
-            `Welcome, ${fullName}`;
+                <div>
+                    <span id="userRole"></span>
+                </div>
 
-        document.getElementById("userRole").textContent =
-            `Role: ${role}`;
+            </header>
 
-        document.getElementById("logoutButton").addEventListener("click", function () {
-            localStorage.clear();
-            window.location.href = "index.html";
-        });
-    </script>
+
+            <section class="dashboard-content">
+
+                <div class="dashboard-card">
+                    <h2>Welcome</h2>
+                    <p>
+                        Use the navigation menu to manage the bookstore.
+                    </p>
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+
+   <script src="js/dashboard.js"></script>
 
 </body>
 </html>
