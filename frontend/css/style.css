@@ -189,3 +189,30 @@ body {
     font-size: 28px;
     font-weight: bold;
 }
+
+/* Books table styling */
+.books-table-container {
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.books-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.books-table th,
+.books-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.books-table th {
+    background: #f4f6f8;
+    font-weight: bold;
+}
+
+.books-table tbody tr:hover {
+    background: #f9f9f9;
+}
