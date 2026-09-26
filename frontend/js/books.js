@@ -6,11 +6,12 @@ if (!sessionToken) {
 
 setupNavigation();
 
+let books = [];
+
 
 async function loadBooks() {
 
     const booksMessage = document.getElementById("booksMessage");
-    const booksTableBody = document.getElementById("booksTableBody");
 
     booksMessage.textContent = "Loading books...";
 
@@ -26,7 +27,7 @@ async function loadBooks() {
             }
         );
 
-        const books = await response.json();
+        const data = await response.json();
 
         if (!response.ok) {
             booksMessage.textContent =
@@ -34,26 +35,9 @@ async function loadBooks() {
             return;
         }
 
-        booksTableBody.innerHTML = "";
+        books = data;
 
-        books.forEach(function (book) {
-
-            const row = document.createElement("tr");
-
-            row.innerHTML = `
-                <td>${book.title}</td>
-                <td>${book.author}</td>
-                <td>${book.isbn || "-"}</td>
-                <td>${book.category || "-"}</td>
-                <td>₦${Number(book.price).toLocaleString()}</td>
-                <td>${book.quantity}</td>
-            `;
-
-            booksTableBody.appendChild(row);
-        });
-
-        booksMessage.textContent =
-            `${books.length} book(s) found.`;
+        displayBooks(books);
 
     } catch (error) {
 
@@ -63,6 +47,55 @@ async function loadBooks() {
             "Unable to connect to the server.";
     }
 }
+
+
+function displayBooks(bookList) {
+
+    const booksMessage = document.getElementById("booksMessage");
+    const booksTableBody = document.getElementById("booksTableBody");
+
+    booksTableBody.innerHTML = "";
+
+    bookList.forEach(function (book) {
+
+        const row = document.createElement("tr");
+
+        row.innerHTML = `
+            <td>${book.title}</td>
+            <td>${book.author}</td>
+            <td>${book.isbn || "-"}</td>
+            <td>${book.category || "-"}</td>
+            <td>₦${Number(book.price).toLocaleString()}</td>
+            <td>${book.quantity}</td>
+        `;
+
+        booksTableBody.appendChild(row);
+    });
+
+    booksMessage.textContent =
+        `${bookList.length} book(s) found.`;
+}
+
+
+document.getElementById("bookSearch").addEventListener(
+    "input",
+    function () {
+
+        const searchTerm =
+            this.value.trim().toLowerCase();
+
+        const filteredBooks = books.filter(function (book) {
+
+            return (
+                book.title.toLowerCase().includes(searchTerm) ||
+                book.author.toLowerCase().includes(searchTerm) ||
+                (book.isbn && book.isbn.includes(searchTerm))
+            );
+        });
+
+        displayBooks(filteredBooks);
+    }
+);
 
 
 document.getElementById("logoutButton").addEventListener(

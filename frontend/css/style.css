@@ -216,3 +216,23 @@ body {
 .books-table tbody tr:hover {
     background: #f9f9f9;
 }
+
+/* Search box styling*/
+.book-search {
+    margin-top: 20px;
+    margin-bottom: 15px;
+}
+
+.book-search input {
+    width: 100%;
+    max-width: 500px;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 16px;
+}
+
+.book-search input:focus {
+    outline: none;
+    border-color: #333;
+}
