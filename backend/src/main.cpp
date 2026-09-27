@@ -9,6 +9,7 @@
 #include <sodium.h>
 #include <vector>
 #include <crow/middlewares/cors.h>
+#include <cstring>
 
 void dailyStockCheck(MYSQL* connection)
 {
@@ -436,6 +437,111 @@ int main()
         std::string isbn = body["isbn"].s();
         std::string category = body["category"].s();
 
+        if (isbn.empty())
+        {
+            std::string duplicate_query =
+                "SELECT book_id "
+                "FROM books "
+                "WHERE title = ? "
+                "AND author = ? ";
+                MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+            if (stmt == nullptr)
+            {
+                return crow::response(500, "Failed to initialize prepared statement");
+            }
+
+            if (mysql_stmt_prepare(
+                stmt,
+                duplicate_query.c_str(),
+                duplicate_query.length()) != 0)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                500,
+                "Failed to prepare duplicate check"
+                );
+            }
+
+            MYSQL_BIND bind[2];
+
+            memset(bind, 0, sizeof(bind));
+
+            bind[0].buffer_type = MYSQL_TYPE_STRING;
+            bind[0].buffer = (void*)title.c_str();
+            bind[0].buffer_length = title.length();
+
+            bind[1].buffer_type = MYSQL_TYPE_STRING;
+            bind[1].buffer = (void*)author.c_str();
+            bind[1].buffer_length = author.length();
+
+            if (mysql_stmt_bind_param(stmt, bind) != 0)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                500,
+                "Failed to bind duplicate check parameters"
+                );
+            }
+
+            if (mysql_stmt_execute(stmt) != 0)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                500,
+                "Failed to execute duplicate check"
+                );
+            }
+
+            MYSQL_BIND result_bind[1];
+
+            memset(result_bind, 0, sizeof(result_bind));
+
+            int existing_book_id;
+
+            result_bind[0].buffer_type = MYSQL_TYPE_LONG;
+            result_bind[0].buffer = &existing_book_id;
+            result_bind[0].buffer_length = sizeof(existing_book_id);
+
+            if (mysql_stmt_bind_result(stmt, result_bind) != 0)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                500,
+                "Failed to bind duplicate check result"
+                );
+            }
+
+            int fetch_result = mysql_stmt_fetch(stmt);
+
+            if (fetch_result == 0)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                409,
+                "A book with this title and author already exists"
+                );
+            }
+
+            if (fetch_result != MYSQL_NO_DATA)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                500,
+                "Failed to check for duplicate book"
+                );
+            }
+
+            mysql_stmt_close(stmt);
+
+        }
+
         double price = body["price"].d();
         int quantity = body["quantity"].i();
         int minimum_stock = body["minimum_stock"].i();
@@ -443,17 +549,107 @@ int main()
         std::string query =
         "INSERT INTO books "
         "(title, author, isbn, category, price, quantity, minimum_stock) "
-        "VALUES ('" + title + "', '" + author + "', '" + isbn + "', '" +
-        category + "', " + std::to_string(price) + ", " +
-        std::to_string(quantity) + ", " +
-        std::to_string(minimum_stock) + ")";
+        "VALUES (?, ?, ?, ?, ?, ?, ?)"; // Placeholders
 
-        if (mysql_query(connection, query.c_str()) != 0)
+        // Initialize the prepared statement
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
         {
-        return crow::response(500, "Failed to add book");
+            return crow::response(
+            500,
+            "Failed to initialize prepared statement"
+            );
         }
 
-        return crow::response(201, "Book added successfully");
+        // Prepare the prepared statement
+        if (mysql_stmt_prepare(
+            stmt,
+            query.c_str(),
+            query.length()) != 0)
+        {
+            mysql_stmt_close(stmt);
+
+            return crow::response(
+            500,
+            "Failed to prepare book insertion"
+            );
+        }
+
+        // Bind the 7 values to the 7 placeholders
+        MYSQL_BIND bind[7];
+
+        memset(bind, 0, sizeof(bind));
+
+        bind[0].buffer_type = MYSQL_TYPE_STRING;
+        bind[0].buffer = (void*)title.c_str();
+        bind[0].buffer_length = title.length();
+
+        bind[1].buffer_type = MYSQL_TYPE_STRING;
+        bind[1].buffer = (void*)author.c_str();
+        bind[1].buffer_length = author.length();
+
+        bind[2].buffer_type = MYSQL_TYPE_STRING;
+        bind[2].buffer = (void*)isbn.c_str();
+        bind[2].buffer_length = isbn.length();
+
+        bind[3].buffer_type = MYSQL_TYPE_STRING;
+        bind[3].buffer = (void*)category.c_str();
+        bind[3].buffer_length = category.length();
+
+        bind[4].buffer_type = MYSQL_TYPE_DOUBLE;
+        bind[4].buffer = &price;
+
+        bind[5].buffer_type = MYSQL_TYPE_LONG;
+        bind[5].buffer = &quantity;
+
+        bind[6].buffer_type = MYSQL_TYPE_LONG;
+        bind[6].buffer = &minimum_stock;
+
+        // Bind them
+        if (mysql_stmt_bind_param(stmt, bind) != 0)
+        {
+            mysql_stmt_close(stmt);
+
+            return crow::response(
+            500,
+            "Failed to bind book insertion parameters"
+            );
+        }
+
+        // Execute the prepared statement
+        if (mysql_stmt_execute(stmt) != 0)
+        {
+            if (mysql_stmt_errno(stmt) == 1062)
+            {
+                mysql_stmt_close(stmt);
+
+                return crow::response(
+                409,
+                "A book with this ISBN already exists"
+                );
+            }
+
+            std::cerr << "MySQL error: "
+              << mysql_stmt_error(stmt)
+              << std::endl;
+
+            mysql_stmt_close(stmt);
+
+            return crow::response(
+            500,
+            "Failed to add book"
+            );
+        }
+
+        // Close the prepared statement
+        mysql_stmt_close(stmt);
+
+        return crow::response(
+        201,
+        "Book added successfully"
+        );
+    
     });
 
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::PUT)
