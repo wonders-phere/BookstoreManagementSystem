@@ -40,9 +40,22 @@
 
                 <div class="dashboard-card">
 
-                   <h2>Book Inventory</h2>
+                   <div class="book-header">
 
-                   <div class="book-search">
+                        <h2>Book Inventory</h2>
+
+                        <!-- Add Book functionality -->
+                        <div id="bookManagement">
+
+                            <button id="showAddBookButton">
+                                + Add Book
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <div class="book-search">
                        <input
                             type="text"
                             id="bookSearch"
@@ -79,6 +92,62 @@
             </section>
 
         </main>
+
+        <div id="addBookModal" class="modal">
+
+            <form id="addBookForm" class="modal-content">
+
+                <h2>Add New Book</h2>
+
+                <div class="form-group">
+                    <label for="bookTitle">Title</label>
+                    <input type="text" id="bookTitle" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="bookAuthor">Author</label>
+                    <input type="text" id="bookAuthor" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="bookIsbn">ISBN</label>
+                    <input type="text" id="bookIsbn">
+
+                    <p id="addBookMessage"></p>
+                </div>
+
+                <div class="form-group">
+                    <label for="bookCategory">Category</label>
+                    <input type="text" id="bookCategory">
+                </div>
+
+                <div class="form-group">
+                    <label for="bookPrice">Price</label>
+                    <input type="number" id="bookPrice" min="0" step="0.01" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="bookQuantity">Quantity</label>
+                    <input type="number" id="bookQuantity" min="0" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="bookMinimumStock">Minimum Stock</label>
+                    <input type="number" id="bookMinimumStock" min="0" required>
+                </div>
+
+                <p id="addBookSuccessMessage"></p>
+                <button type="submit">
+                    Add Book
+                </button>
+
+                <button type="button" id="cancelAddBook">
+                    Cancel
+                </button>
+
+            </form>
+
+        </div>
 
     </div>
 

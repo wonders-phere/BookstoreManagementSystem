@@ -5,6 +5,182 @@ if (!sessionToken) {
 }
 
 setupNavigation();
+const role = localStorage.getItem("userRole");
+
+const showAddBookButton =
+    document.getElementById("showAddBookButton");
+
+const addBookForm =
+    document.getElementById("addBookForm");
+
+const cancelAddBook =
+    document.getElementById("cancelAddBook");
+
+const addBookMessage =
+    document.getElementById("addBookMessage");
+
+
+if (role === "admin" || role === "storekeeper") {
+
+    showAddBookButton.style.display = "block";
+
+} else {
+
+    showAddBookButton.style.display = "none";
+}
+
+showAddBookButton.addEventListener(
+    "click",
+    function () {
+
+        addBookModal.style.display = "flex";
+
+        showAddBookButton.style.display = "none";
+    }
+);
+
+
+cancelAddBook.addEventListener(
+    "click",
+    function () {
+
+        addBookForm.reset();
+
+        addBookModal.style.display = "none";
+
+        showAddBookButton.style.display = "block";
+    }
+);
+
+// Enter moves through through all form fields
+addBookForm.addEventListener(
+    "keydown",
+    function (event) {
+
+        if (event.key !== "Enter") {
+            return;
+        }
+
+        const fields = Array.from(
+            addBookForm.querySelectorAll("input")
+        );
+
+        const currentIndex =
+            fields.indexOf(document.activeElement);
+
+        if (currentIndex === -1) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const nextField =
+            fields[currentIndex + 1];
+
+        if (nextField) {
+            nextField.focus();
+        } else {
+            addBookForm.requestSubmit();
+        }
+    }
+);
+
+// Add Book Form Submission
+addBookForm.addEventListener(
+    "submit",
+    async function (event) {
+
+        event.preventDefault();
+
+        const title =
+            document.getElementById("bookTitle").value.trim();
+
+        const author =
+            document.getElementById("bookAuthor").value.trim();
+
+        const isbn =
+            document.getElementById("bookIsbn").value.trim();
+
+        const category =
+            document.getElementById("bookCategory").value.trim();
+
+        const price =
+            document.getElementById("bookPrice").value;
+
+        const quantity =
+            document.getElementById("bookQuantity").value;
+
+        const minimumStock =
+            document.getElementById("bookMinimumStock").value;
+
+        const addBookSuccessMessage =
+            document.getElementById("addBookSuccessMessage");
+
+        console.log({
+            title,
+            author,
+            isbn,
+            category,
+            price,
+            quantity,
+            minimumStock
+        });
+
+        try {
+
+                const response = await fetch(
+                    "http://localhost:18080/books",
+                    {
+                        method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "Authorization": `Bearer ${sessionToken}`
+                            },
+                            body: JSON.stringify({
+                                title: title,
+                                author: author,
+                                isbn: isbn,
+                                category: category,
+                                price: Number(price),
+                                quantity: Number(quantity),
+                                minimum_stock: Number(minimumStock)
+                            })
+                        }
+                    );
+
+                    const data = await response.text();
+
+                    if (!response.ok) {
+
+                        console.error("Failed to add book:", data);
+
+                        addBookSuccessMessage.textContent = data;
+
+                        return;
+                    }
+
+                    addBookSuccessMessage.textContent = data;
+
+                    addBookForm.reset();
+
+                    await loadBooks();
+
+                    setTimeout(function () {
+                        addBookModal.style.display = "none";
+                        showAddBookButton.style.display = "block";
+                        addBookSuccessMessage.textContent = "";
+                    }, 1000);
+
+                    console.log("Book added successfully:", data);            
+                    addBookSuccessMessage.textContent = data;
+
+                 } catch (error) {
+
+                    console.error("Failed to add book:", error);
+
+                 }
+            }
+        );
 
 let books = [];
 

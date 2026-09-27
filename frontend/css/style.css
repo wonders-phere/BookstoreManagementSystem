@@ -236,3 +236,112 @@ body {
     outline: none;
     border-color: #333;
 }
+
+/* Add Book*/
+.book-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.book-header h2 {
+    margin: 0;
+}
+
+#bookManagement {
+    margin: 0;
+}
+
+#showAddBookButton {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 6px;
+    background: #222;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+#showAddBookButton:hover {
+    background: #444;
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.modal-content {
+    width: 100%;
+    max-width: 500px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: white;
+    padding: 30px;
+    border-radius: 10px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.modal-content h2 {
+    margin-bottom: 20px;
+}
+
+.modal-content button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-right: 10px;
+}
+
+.modal-content button[type="submit"] {
+    background: #222;
+    color: white;
+}
+
+.modal-content button[type="submit"]:hover {
+    background: #444;
+}
+
+.modal-content button[type="button"] {
+    background: #e5e5e5;
+    color: #333;
+}
+
+.modal-content button[type="button"]:hover {
+    background: #d5d5d5;
+}
+
+.modal-content .form-group {
+    margin-bottom: 16px;
+}
+
+.modal-content .form-group label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+.modal-content .form-group input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 15px;
+}
+
+.modal-content .form-group input:focus {
+    outline: none;
+    border-color: #222;
+}
