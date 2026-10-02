@@ -22,7 +22,8 @@ CREATE TABLE books (
     category VARCHAR(100),
     price DECIMAL(10, 2) NOT NULL,
     quantity INT NOT NULL DEFAULT 0,
-    minimum_stock INT NOT NULL DEFAULT 5
+    minimum_stock INT NOT NULL DEFAULT 5,
+    is_deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 

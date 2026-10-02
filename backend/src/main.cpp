@@ -363,8 +363,10 @@ int main()
                 return crow::response(403, "Access denied");
             }
         if (mysql_query(
-                connection,
-                "SELECT book_id, title, author, isbn, category, price, quantity, minimum_stock FROM books") != 0)
+            connection,
+            "SELECT book_id, title, author, isbn, category, price, quantity, minimum_stock "
+            "FROM books "
+            "WHERE is_deleted = FALSE") != 0)
         {
             return crow::response(500, "Failed to retrieve books");
         }
@@ -406,6 +408,272 @@ int main()
         mysql_free_result(result);
 
         return crow::response(books);
+    });
+
+    CROW_ROUTE(app, "/trash")([&connection](const crow::request& req)
+    {
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" && role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        if (mysql_query(
+            connection,
+            "SELECT book_id, title, author, isbn, category, "
+            "price, quantity, minimum_stock "
+            "FROM books "
+            "WHERE is_deleted = TRUE") != 0)
+        {
+            return crow::response(500, "Failed to retrieve deleted books");
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve query result");
+        }
+
+        crow::json::wvalue deleted_books;
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            deleted_books[index]["book_id"] = std::stoi(row[0]);
+            deleted_books[index]["title"] = row[1];
+            deleted_books[index]["author"] = row[2];
+
+            if (row[3] == nullptr)
+            {
+                deleted_books[index]["isbn"] = nullptr;
+            }
+            else
+            {
+                deleted_books[index]["isbn"] = row[3];
+            }
+
+            if (row[4] == nullptr)
+            {
+                deleted_books[index]["category"] = nullptr;
+            }
+            else
+            {
+                deleted_books[index]["category"] = row[4];
+            }
+
+            deleted_books[index]["price"] = std::stod(row[5]);
+            deleted_books[index]["quantity"] = std::stoi(row[6]);
+            deleted_books[index]["minimum_stock"] = std::stoi(row[7]);
+
+            index++;
+        }
+
+        mysql_free_result(result);
+
+        return crow::response(deleted_books);
+    });
+
+    CROW_ROUTE(app, "/books/<int>/restore").methods(crow::HTTPMethod::POST)
+    ([&connection](const crow::request& req, int book_id)
+    {
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(
+                401,
+                "Authentication required"
+            );
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(
+            connection,
+            token,
+            user_id,
+            role))
+        {
+            return crow::response(
+                401,
+                "Invalid or expired session"
+            );
+        }
+
+        if (role != "admin" &&
+            role != "storekeeper")
+        {
+            return crow::response(
+                403,
+                "Access denied"
+            );
+        }
+
+        std::string query =
+            "UPDATE books "
+            "SET is_deleted = FALSE "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = TRUE";
+
+        if (mysql_query(
+            connection,
+            query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to restore book"
+            );
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
+
+        return crow::response(
+            200,
+            "Book restored successfully"
+        );
+    });
+
+    // Permanent Deletion from trash
+    CROW_ROUTE(app, "/trash/<int>").methods(crow::HTTPMethod::Delete)
+    ([&connection](const crow::request& req, int book_id)
+    {
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(
+                401,
+                "Authentication required"
+            );
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(
+            connection,
+            token,
+            user_id,
+            role))
+        {
+            return crow::response(
+                401,
+                "Invalid or expired session"
+            );
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(
+                403,
+                "Access denied"
+            );
+        }
+
+        std::string check_query =
+            "SELECT transaction_item_id "
+            "FROM transaction_items "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " LIMIT 1";
+
+        if (mysql_query(
+            connection,
+            check_query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to check transaction history"
+            );
+        }
+
+        MYSQL_RES* result =
+            mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve transaction history"
+            );
+        }
+
+        MYSQL_ROW row = mysql_fetch_row(result);
+
+        mysql_free_result(result);
+
+        if (row != nullptr)
+        {
+            return crow::response(
+                409,
+                "Cannot permanently delete this book because it has transaction history"
+            );
+        }
+
+        std::string query =
+            "DELETE FROM books "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = TRUE";
+
+        if (mysql_query(
+            connection,
+            query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to permanently delete book"
+            );
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
+
+        return crow::response(
+            200,
+            "Book permanently deleted"
+        );
     });
 
     CROW_ROUTE(app, "/books").methods(crow::HTTPMethod::POST)
@@ -1102,8 +1370,11 @@ int main()
         }
 
         std::string query =
-            "DELETE FROM books WHERE book_id = " +
-            std::to_string(book_id);
+            "UPDATE books "
+            "SET is_deleted = TRUE "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = FALSE";
 
         if (mysql_query(connection, query.c_str()) != 0)
         {

@@ -283,19 +283,25 @@ function displayBooks(bookList) {
         <td>
             ${
                 role === "admin" || role === "storekeeper"
-                    ? `
-                        <button
-                            class="edit-book-button"
-                            data-book-id="${book.book_id}"
-                        >
-                            Edit
-                        </button>
-                    `
-                    : "-"
+                ? `
+                <button
+                    class="edit-book-button"
+                    data-book-id="${book.book_id}"
+                >
+                    Edit
+                </button>
+
+                <button
+                    class="delete-book-button"
+                    data-book-id="${book.book_id}"
+                >
+                    Delete
+                </button>
+                `
+                : "-"
             }
         </td>
         `;
-
         booksTableBody.appendChild(row);
     });
 
@@ -336,6 +342,71 @@ function displayBooks(bookList) {
                 addBookModal.style.display = "flex";
                 showAddBookButton.style.display = "none";
             });
+        }
+    );
+
+    document.querySelectorAll(".delete-book-button").forEach(
+        function (button) {
+
+            button.addEventListener(
+                "click",
+                async function () {
+
+                    const bookId =
+                        Number(button.dataset.bookId);
+
+                    const confirmed =
+                        confirm(
+                            "Are you sure you want to delete this book?"
+                        );
+
+                    if (!confirmed) {
+                        return;
+                    }
+
+                    try {
+
+                        const response = await fetch(
+                            `http://localhost:18080/books/${bookId}`,
+                            {
+                                method: "DELETE",
+                                headers: {
+                                    "Authorization":
+                                        `Bearer ${sessionToken}`
+                                }
+                            }
+                        );
+
+                    const data =
+                        await response.text();
+
+                    if (!response.ok) {
+
+                        console.error(
+                            "Failed to delete book:",
+                            data
+                        );
+
+                        alert(data);
+
+                        return;
+                    }
+
+                    await loadBooks();
+
+                    } catch (error) {
+
+                        console.error(
+                            "Failed to delete book:",
+                        error
+                        );
+
+                        alert(
+                            "Unable to connect to the server."
+                        );
+                    }
+                }
+            );
         }
     );
 }
