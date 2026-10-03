@@ -20,6 +20,7 @@ function setupNavigation() {
             <a href="reports.html">Reports</a>
             <a href="users.html">User Management</a>
             <a href="settings.html">Settings</a>
+            <a href="trash.html">Trash</a>
         `;
 
     } else if (role === "cashier") {
@@ -32,6 +33,7 @@ function setupNavigation() {
 
         navigation.innerHTML = commonLinks + `
             <a href="reports.html">Reports</a>
+            <a href="trash.html">Trash</a>
         `;
     }
 }
