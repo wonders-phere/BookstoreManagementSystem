@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Activity - Bookstore</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <div class="dashboard-layout">
+
+        <aside class="sidebar">
+
+            <h2>Bookstore</h2>
+
+            <nav id="navigation"></nav>
+
+            <button id="logoutButton">
+                Logout
+            </button>
+
+        </aside>
+
+        <main class="dashboard-main">
+
+            <header class="dashboard-header">
+
+                <div>
+
+                    <h1>Activity Logs</h1>
+
+                    <p>
+                        View staff activity within the bookstore system.
+                    </p>
+
+                </div>
+
+            </header>
+
+            <section class="dashboard-content">
+
+                <div class="dashboard-card">
+
+                    <h2>System Activity</h2>
+
+                    <p id="activityMessage"></p>
+
+                    <div class="books-table-container">
+
+                        <table class="books-table">
+
+                            <thead>
+
+                                <tr>
+                                    <th>User</th>
+                                    <th>Book</th>
+                                    <th>Activity</th>
+                                    <th>Date & Time</th>
+                                </tr>
+
+                            </thead>
+
+                            <tbody id="activityTableBody"></tbody>
+
+                        </table>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+    <script src="js/navigation.js"></script>
+    <script src="js/activity.js"></script>
+
+</body>
+
+</html>
