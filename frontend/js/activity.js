@@ -5,6 +5,23 @@ if (!sessionToken) {
     window.location.href = "index.html";
 }
 
+const staffFilter =
+    document.getElementById("staffFilter");
+
+const activityFilter =
+    document.getElementById("activityFilter");
+
+const startDate =
+    document.getElementById("startDate");
+
+const endDate =
+    document.getElementById("endDate");
+
+const clearFilters =
+    document.getElementById("clearFilters");
+
+let activityData = [];
+
 setupNavigation();
 
 const activityMessage =
@@ -42,6 +59,10 @@ async function loadActivityLogs() {
             return;
         }
 
+        activityData = data;
+
+        populateStaffFilter(data);
+        populateActivityFilter();
         displayActivityLogs(data);
 
     } catch (error) {
@@ -77,13 +98,156 @@ function formatDateTime(dateTime) {
     `;
 }
 
+function populateStaffFilter(activityList) {
+
+    const usernames = [];
+
+    activityList.forEach(function (activity) {
+
+        if (!usernames.includes(activity.username)) {
+            usernames.push(activity.username);
+        }
+
+    });
+
+    staffFilter.innerHTML =
+        `<option value="">All</option>`;
+
+    usernames.forEach(function (username) {
+
+        staffFilter.innerHTML +=
+            `<option value="${username}">${username}</option>`;
+
+    });
+}
+
+function populateActivityFilter() {
+
+    const activities = [
+        {
+            value: "BOOK_ADDED",
+            label: "Added to inventory"
+        },
+        {
+            value: "BOOK_UPDATED",
+            label: "Updated"
+        },
+        {
+            value: "BOOK_TRASHED",
+            label: "Moved to trash"
+        },
+        {
+            value: "BOOK_RESTORED",
+            label: "Restored from Trash"
+        },
+        {
+            value: "BOOK_DELETED",
+            label: "Deleted"
+        }
+    ];
+
+    activityFilter.innerHTML =
+        `<option value="">All Activities</option>`;
+
+    activities.forEach(function (activity) {
+
+        activityFilter.innerHTML +=
+            `<option value="${activity.value}">
+                ${activity.label}
+            </option>`;
+
+    });
+}
+
+function applyFilters(activityList) {
+
+    const selectedStaff =
+        staffFilter.value;
+
+    const selectedActivity =
+        activityFilter.value;
+
+    const filteredActivities =
+        activityList.filter(function (activity) {
+
+            const matchesStaff =
+                !selectedStaff ||
+                activity.username === selectedStaff;
+
+            const matchesActivity =
+                !selectedActivity ||
+                activity.activity_type === selectedActivity;
+
+            return matchesStaff && matchesActivity;
+        });
+
+    displayActivityLogs(filteredActivities);
+}
+
+function applyFilters(activityList) {
+
+    const selectedStaff =
+        staffFilter.value;
+
+    const selectedActivity =
+        activityFilter.value;
+
+    const selectedStartDate =
+        startDate.value;
+
+    const selectedEndDate =
+        endDate.value;
+
+    const filteredActivities =
+        activityList.filter(function (activity) {
+
+            const activityDate =
+                activity.created_at.substring(0, 10);
+
+            const matchesStaff =
+                !selectedStaff ||
+                activity.username === selectedStaff;
+
+            const matchesActivity =
+                !selectedActivity ||
+                activity.activity_type === selectedActivity;
+
+            const matchesStartDate =
+                !selectedStartDate ||
+                activityDate >= selectedStartDate;
+
+            const matchesEndDate =
+                !selectedEndDate ||
+                activityDate <= selectedEndDate;
+
+            return (
+                matchesStaff &&
+                matchesActivity &&
+                matchesStartDate &&
+                matchesEndDate
+            );
+        });
+
+    displayActivityLogs(filteredActivities);
+}
+
+clearFilters.addEventListener("click", function () {
+
+    staffFilter.value = "";
+    activityFilter.value = "";
+    startDate.value = "";
+    endDate.value = "";
+
+    applyFilters(activityData);
+});
+
 function displayActivityLogs(activityList) {
 
     activityTableBody.innerHTML = "";
 
     activityList.forEach(function (activity) {
 
-        let book = "-";
+        const book = activity.book_title || "-";
         let activityName = "";
         let details = "";
 
@@ -91,53 +255,17 @@ function displayActivityLogs(activityList) {
 
             activityName = "Added to inventory";
 
-            const match =
-                activity.description.match(
-                    /Added book "(.*?)" to inventory\./
-                );
-
-            if (match) {
-                book = match[1];
-            }
-
         } else if (activity.activity_type === "BOOK_TRASHED") {
 
             activityName = "Moved to trash";
-
-            const match =
-                activity.description.match(
-                    /Moved book "(.*?)" to Trash\./
-                );
-
-            if (match) {
-                book = match[1];
-            }
 
         } else if (activity.activity_type === "BOOK_RESTORED") {
 
             activityName = "Restored from Trash";
 
-            const match =
-                activity.description.match(
-                    /Restored book "(.*?)" from Trash\./
-                );
-
-            if (match) {
-                book = match[1];
-            }
-
-        } else if (activity.activity_type === "BOOK_PERMANENTLY_DELETED") {
+        } else if (activity.activity_type === "BOOK_DELETED") {
 
             activityName = "Deleted";
-
-            const match =
-                activity.description.match(
-                    /Permanently deleted book "(.*?)"\./
-                );
-
-            if (match) {
-                book = match[1];
-            }
 
         } else if (activity.activity_type === "BOOK_UPDATED") {
 
@@ -145,69 +273,60 @@ function displayActivityLogs(activityList) {
 
             const match =
                 activity.description.match(
-                    /Updated book "(.*?)": (.*)\./
+                    /Updated book ".*?": (.*)\./
                 );
 
             if (match) {
 
-            book = match[1];
+                const changes =
+                    match[1].split(", ");
 
-            const changes =
-                match[2].split(", ");
+                details = changes.map(function (change) {
 
-            details = changes.map(function (change) {
+                    const parts =
+                        change.split(": ");
 
-                const parts =
-                    change.split(": ");
+                    const field =
+                        parts[0];
 
-                const field =
-                    parts[0];
+                    const values =
+                        parts[1].split(" -> ");
 
-                const values =
-                    parts[1].split(" - ");
+                    const oldValue =
+                        values[0];
 
-                const oldValue =
-                    values[0];
+                    const newValue =
+                        values[1];
 
-                const newValue =
-                    values[1];
+                    if (field === "price") {
+                        return `Price: ₦${Number(oldValue).toLocaleString()} → ₦${Number(newValue).toLocaleString()}`;
+                    }
 
-                if (field === "price") {
+                    if (field === "quantity") {
+                        return `Quantity: ${oldValue} → ${newValue}`;
+                    }
 
-                    return `Price: ₦${Number(oldValue).toLocaleString()} → ₦${Number(newValue).toLocaleString()}`;
-                }
+                    if (field === "minimum stock") {
+                        return `Minimum stock: ${oldValue} → ${newValue}`;
+                    }
 
-                if (field === "quantity") {
+                    if (field === "title") {
+                        return `Title: ${oldValue} → ${newValue}`;
+                    }
 
-                    return `Quantity: ${oldValue} → ${newValue}`;
-                }
+                    if (field === "author") {
+                        return `Author: ${oldValue} → ${newValue}`;
+                    }
 
-                if (field === "minimum stock") {
+                    if (field === "ISBN") {
+                        return `ISBN: ${oldValue} → ${newValue}`;
+                    }
 
-                    return `Minimum stock: ${oldValue} → ${newValue}`;
-                }
+                    if (field === "category") {
+                        return `Category: ${oldValue} → ${newValue}`;
+                    }
 
-                if (field === "title") {
-
-                    return `Title: ${oldValue} → ${newValue}`;
-                }
-
-                if (field === "author") {
-
-                    return `Author: ${oldValue} → ${newValue}`;
-                }
-
-                if (field === "ISBN") {
-
-                    return `ISBN: ${oldValue} → ${newValue}`;
-                }
-
-                if (field === "category") {
-
-                    return `Category: ${oldValue} → ${newValue}`;
-                }
-
-                return `${field}: ${oldValue} → ${newValue}`;
+                    return `${field}: ${oldValue} → ${newValue}`;
 
                 }).join("<br>");
             }
@@ -241,3 +360,19 @@ function displayActivityLogs(activityList) {
         `${activityList.length} activity record(s) found.`;
 }
 loadActivityLogs();
+staffFilter.addEventListener("change", function () {
+    applyFilters(activityData);
+});
+
+activityFilter.addEventListener("change", function () {
+    applyFilters(activityData);
+});
+
+// Time filter event listeners
+staffFilter.addEventListener("change", function () {
+    applyFilters(activityData);
+});
+
+activityFilter.addEventListener("change", function () {
+    applyFilters(activityData);
+});

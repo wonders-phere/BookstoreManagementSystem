@@ -345,3 +345,97 @@ body {
     outline: none;
     border-color: #222;
 }
+
+/*Activity page buttons*/
+
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.activity-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.activity-filter-group label {
+    font-weight: 600;
+}
+
+.activity-filter-group select,
+.activity-filter-group input {
+    padding: 8px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.secondary-button {
+    padding: 8px 14px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.secondary-button:hover {
+    background: #f5f5f5;
+}
+
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    margin-bottom: 24px;
+    padding: 16px;
+    background: #f8f9fa;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.activity-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.activity-filter-group label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+
+.activity-filter-group select,
+.activity-filter-group input {
+    min-width: 160px;
+    padding: 9px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+}
+
+.activity-filter-group select:focus,
+.activity-filter-group input:focus {
+    outline: none;
+    border-color: #555;
+}
+
+.secondary-button {
+    padding: 9px 14px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.secondary-button:hover {
+    background: #f1f1f1;
+}

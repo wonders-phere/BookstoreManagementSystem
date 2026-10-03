@@ -50,6 +50,38 @@
 
                     <p id="activityMessage"></p>
 
+                    <div class="activity-filters">
+
+                        <div class="activity-filter-group">
+                            <label for="staffFilter">Staff</label>
+                            <select id="staffFilter">
+                                <option value="">All</option>
+                            </select>
+                        </div>
+
+                        <div class="activity-filter-group">
+                            <label for="activityFilter">Activity</label>
+                            <select id="activityFilter">
+                                <option value="">All Activities</option>
+                            </select>
+                        </div>
+
+                        <div class="activity-filter-group">
+                            <label for="startDate">From</label>
+                            <input type="date" id="startDate">
+                        </div>
+
+                        <div class="activity-filter-group">
+                            <label for="endDate">To</label>
+                            <input type="date" id="endDate">
+                        </div>
+
+                        <button id="clearFilters" class="secondary-button">
+                            Clear Filters
+                        </button>
+
+                    </div>
+
                     <div class="books-table-container">
 
                         <table class="books-table">
@@ -57,7 +89,7 @@
                             <thead>
 
                                 <tr>
-                                    <th>User</th>
+                                    <th>Username</th>
                                     <th>Book</th>
                                     <th>Activity</th>
                                     <th>Date & Time</th>

@@ -272,13 +272,15 @@ std::string getSessionToken(const crow::request& req)
 bool logActivity(
     MYSQL* connection,
     int user_id,
+    int book_id,
+    const std::string& book_title,
     const std::string& activity_type,
     const std::string& description)
 {
     const char* query =
         "INSERT INTO activity_logs "
-        "(user_id, activity_type, description) "
-        "VALUES (?, ?, ?)";
+        "(user_id, book_id, book_title, activity_type, description) "
+        "VALUES (?, ?, ?, ?, ?)";
 
     MYSQL_STMT* statement =
         mysql_stmt_init(connection);
@@ -305,22 +307,31 @@ bool logActivity(
         return false;
     }
 
-    MYSQL_BIND parameters[3];
+    MYSQL_BIND parameters[5];
     memset(parameters, 0, sizeof(parameters));
 
     parameters[0].buffer_type = MYSQL_TYPE_LONG;
     parameters[0].buffer = &user_id;
 
-    parameters[1].buffer_type = MYSQL_TYPE_STRING;
-    parameters[1].buffer =
-        const_cast<char*>(activity_type.c_str());
-    parameters[1].buffer_length =
-        activity_type.length();
+    parameters[1].buffer_type = MYSQL_TYPE_LONG;
+    parameters[1].buffer = &book_id;
 
     parameters[2].buffer_type = MYSQL_TYPE_STRING;
     parameters[2].buffer =
-        const_cast<char*>(description.c_str());
+        const_cast<char*>(book_title.c_str());
     parameters[2].buffer_length =
+        book_title.length();
+
+    parameters[3].buffer_type = MYSQL_TYPE_STRING;
+    parameters[3].buffer =
+        const_cast<char*>(activity_type.c_str());
+    parameters[3].buffer_length =
+        activity_type.length();
+
+    parameters[4].buffer_type = MYSQL_TYPE_STRING;
+    parameters[4].buffer =
+        const_cast<char*>(description.c_str());
+    parameters[4].buffer_length =
         description.length();
 
     if (mysql_stmt_bind_param(
@@ -625,6 +636,8 @@ int main()
         logActivity(
             connection,
             user_id,
+            book_id,
+            title,
             "BOOK_RESTORED",
             "Restored book \"" + title + "\" from Trash."
         );
@@ -788,6 +801,8 @@ int main()
         logActivity(
             connection,
             user_id,
+            book_id,
+            title,
             "BOOK_DELETED",
             "Deleted book \"" + title + "\"."
         );
@@ -1118,6 +1133,9 @@ int main()
             );
         }
 
+        // Get the ID of the newly inserted book
+        int book_id = static_cast<int>(mysql_insert_id(connection));
+
         // Close the prepared statement
         mysql_stmt_close(stmt);
 
@@ -1125,6 +1143,8 @@ int main()
         logActivity(
             connection,
             user_id,
+            book_id,
+            title,
             "BOOK_ADDED",
             "Added book \"" + title + "\" to inventory."
         );
@@ -1254,25 +1274,25 @@ int main()
         if (old_title != title)
         {
             changes +=
-            "title: " + old_title + " → " + title + ", ";
+            "title: " + old_title + " -> " + title + ", ";
         }
 
         if (old_author != author)
         {
             changes +=
-            "author: " + old_author + " → " + author + ", ";
+            "author: " + old_author + " -> " + author + ", ";
         }
 
         if (old_isbn != isbn)
         {
             changes +=
-            "ISBN: " + old_isbn + " → " + isbn + ", ";
+            "ISBN: " + old_isbn + " -> " + isbn + ", ";
         }
 
         if (old_category != category)
         {
             changes +=
-            "category: " + old_category + " → " + category + ", ";
+            "category: " + old_category + " -> " + category + ", ";
         }
 
         if (old_price != price)
@@ -1280,7 +1300,7 @@ int main()
             changes +=
             "price: " +
             formatPrice(old_price) +
-            " → " +
+            " -> " +
             formatPrice(price) +
             ", ";
         }
@@ -1290,7 +1310,7 @@ int main()
             changes +=
             "quantity: " +
             std::to_string(old_quantity) +
-            " → " +
+            " -> " +
             std::to_string(quantity) +
             ", ";
         }
@@ -1300,7 +1320,7 @@ int main()
             changes +=
             "minimum stock: " +
             std::to_string(old_minimum_stock) +
-            " → " +
+            " -> " +
             std::to_string(minimum_stock) +
             ", ";
         }
@@ -1687,6 +1707,8 @@ int main()
             logActivity(
                 connection,
                 user_id,
+                book_id,
+                title,
                 "BOOK_UPDATED",
                 activity_description
             );
@@ -1771,7 +1793,9 @@ int main()
 
         logActivity(
             connection,
-            user_id,    
+            user_id,
+            book_id,
+            title,
             "BOOK_TRASHED",
             "Moved book \"" + title + "\" to Trash."
         );
@@ -2831,6 +2855,7 @@ int main()
             "SELECT "
             "activity_logs.activity_id, "
             "users.username, "
+            "activity_logs.book_title, "
             "activity_logs.activity_type, "
             "activity_logs.description, "
             "activity_logs.created_at "
@@ -2875,14 +2900,17 @@ int main()
             response[index]["username"] =
                 row[1] ? row[1] : "";
 
-            response[index]["activity_type"] =
+            response[index]["book_title"] =
                 row[2] ? row[2] : "";
 
-            response[index]["description"] =
+            response[index]["activity_type"] =
                 row[3] ? row[3] : "";
 
-            response[index]["created_at"] =
+            response[index]["description"] =
                 row[4] ? row[4] : "";
+
+            response[index]["created_at"] =
+                row[5] ? row[5] : "";
 
             index++;
         }

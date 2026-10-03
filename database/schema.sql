@@ -83,6 +83,8 @@ CREATE TABLE sessions (
 CREATE TABLE activity_logs (
     activity_id INT AUTO_INCREMENT PRIMARY KEY,
     user_id INT NOT NULL,
+    book_id INT NULL,
+    book_title VARCHAR(255) NULL,
     activity_type VARCHAR(50) NOT NULL,
     description VARCHAR(255) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
