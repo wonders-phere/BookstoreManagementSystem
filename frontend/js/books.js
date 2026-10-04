@@ -7,6 +7,8 @@ if (!sessionToken) {
 setupNavigation();
 const role = localStorage.getItem("userRole");
 let editingBookId = null;
+let restockingBookId = null;
+let restockInProgress = false;
 
 const showAddBookButton =
     document.getElementById("showAddBookButton");
@@ -19,6 +21,32 @@ const cancelAddBook =
 
 const addBookMessage =
     document.getElementById("addBookMessage");
+
+const restockBookModal =
+    document.getElementById("restockBookModal");
+
+const restockBookForm =
+    document.getElementById("restockBookForm");
+
+const cancelRestock =
+    document.getElementById("cancelRestock");
+
+const restockBookTitle =
+    document.getElementById("restockBookTitle");
+
+const restockCurrentQuantity =
+    document.getElementById("restockCurrentQuantity");
+
+const restockQuantity =
+    document.getElementById("restockQuantity");
+
+const restockMessage =
+    document.getElementById("restockMessage");
+
+const restockSubmitButton =
+    restockBookForm.querySelector(
+        "button[type='submit']"
+    );
 
 
 if (role === "admin" || role === "storekeeper") {
@@ -292,12 +320,18 @@ function displayBooks(bookList) {
                 </button>
 
                 <button
+                    class="restock-book-button"
+                    data-book-id="${book.book_id}"
+                >
+                    Restock
+                </button>
+
+                <button
                     class="delete-book-button"
                     data-book-id="${book.book_id}"
                 >
                     Delete
-                </button>
-                `
+                </button>                `
                 : "-"
             }
         </td>
@@ -342,6 +376,130 @@ function displayBooks(bookList) {
                 addBookModal.style.display = "flex";
                 showAddBookButton.style.display = "none";
             });
+        }
+    );
+
+    document.querySelectorAll(".restock-book-button").forEach(
+        function (button) {
+            button.addEventListener(
+                "click",
+                function () {
+
+                    const bookId = Number(button.dataset.bookId);
+
+                    const book = bookList.find(function (item) {
+                        return item.book_id === bookId;
+                    });
+
+                    if (!book) {
+                        return;
+                    }
+
+                    restockingBookId =
+                        book.book_id;
+
+                    restockBookTitle.textContent =
+                        book.title;
+
+                    restockCurrentQuantity.textContent =
+                        book.quantity;
+
+                    restockQuantity.value = "";
+
+                    restockMessage.textContent = "";
+
+                    restockBookModal.style.display =
+                        "flex";
+
+                    restockQuantity.focus();
+                }
+            );
+        }
+    );
+
+    cancelRestock.addEventListener(
+        "click",
+        function () {
+            restockBookForm.reset();
+            restockBookModal.style.display = "none";
+            restockingBookId = null;
+            restockMessage.textContent = "";
+        }
+    );
+
+    restockBookForm.addEventListener(
+        "submit",
+        async function (event) {
+            event.preventDefault();
+            if (restockInProgress) {
+                return;
+            }
+
+            restockInProgress = true;
+            restockSubmitButton.disabled = true;
+
+            const quantity = Number(restockQuantity.value);
+            if (quantity <= 0) {
+                restockMessage.textContent = "Quantity must be greater than zero.";
+                return;
+            }
+
+            if (restockingBookId === null) {
+                restockMessage.textContent = "No book selected.";
+                return;
+            }
+
+            restockMessage.textContent = "Restocking...";
+            try {
+                const response = await fetch(
+                    `http://localhost:18080/books/${restockingBookId}/restock`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization":
+                            `Bearer ${sessionToken}`
+                    },
+                    body: JSON.stringify({
+                        quantity: quantity
+                    })
+                }
+            );
+
+            const data = await response.text();
+
+            if (!response.ok) {
+                restockMessage.textContent = data;
+                restockInProgress = false;
+                restockSubmitButton.disabled = false;
+                return;
+            }
+
+            restockMessage.textContent = data;
+
+            await loadBooks();
+
+            setTimeout(function () {
+
+                restockBookForm.reset();
+                restockBookModal.style.display = "none";
+                restockingBookId = null;
+                restockMessage.textContent = "";
+                restockInProgress = false;
+                restockSubmitButton.disabled = false;
+
+            }, 1000);
+
+            } catch (error) {
+                console.error(
+                    "Failed to restock book:",
+                    error
+                );
+
+                restockInProgress = false;
+                restockSubmitButton.disabled = false;
+                restockMessage.textContent = "Unable to connect to the server.";
+            }
         }
     );
 

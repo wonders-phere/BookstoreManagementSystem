@@ -133,6 +133,10 @@ function populateActivityFilter() {
             label: "Updated"
         },
         {
+            value: "BOOK_RESTOCKED",
+            label: "Restocked"
+        },
+        {
             value: "BOOK_TRASHED",
             label: "Moved to trash"
         },
@@ -266,6 +270,19 @@ function displayActivityLogs(activityList) {
         } else if (activity.activity_type === "BOOK_DELETED") {
 
             activityName = "Deleted";
+
+        } else if (activity.activity_type === "BOOK_RESTOCKED") {
+
+            activityName = "Restocked";
+
+            const match =
+                activity.description.match(
+                    /added (\d+) copies to inventory/
+                );
+
+            if (match) {
+                details = `${match[1]} copies added`;
+            }
 
         } else if (activity.activity_type === "BOOK_UPDATED") {
 

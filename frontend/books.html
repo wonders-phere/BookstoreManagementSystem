@@ -150,6 +150,50 @@
 
         </div>
 
+        <!-- Restock Book Modal -->
+        <div id="restockBookModal" class="modal">
+
+            <form id="restockBookForm" class="modal-content">
+
+                <h2>Restock Book</h2>
+
+                <div class="form-group">
+                    <label>Book</label>
+                    <p id="restockBookTitle">-</p>
+                </div>
+
+                <div class="form-group">
+                    <label>Current Quantity</label>
+                    <p id="restockCurrentQuantity">-</p>
+                </div>
+
+                <div class="form-group">
+                    <label for="restockQuantity">
+                        Quantity to Add
+                    </label>
+
+                    <input
+                        type="number"
+                        id="restockQuantity"
+                        min="1"
+                        required
+                    >
+                </div>
+
+                <p id="restockMessage"></p>
+
+                <button type="submit">
+                    Restock
+                </button>
+
+                <button type="button" id="cancelRestock">
+                    Cancel
+                </button>
+
+            </form>
+
+        </div>
+
     </div>
 
 

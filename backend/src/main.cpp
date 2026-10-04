@@ -1827,6 +1827,37 @@ int main()
             return crow::response(403, "Access denied");
         }
 
+        // Get book title
+        std::string title_query =
+            "SELECT title FROM books "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = FALSE";
+
+        if (mysql_query(connection, title_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to find book");
+        }
+
+        MYSQL_RES* title_result = mysql_store_result(connection);
+
+        if (!title_result)
+        {
+            return crow::response(500, "Failed to retrieve book");
+        }
+
+        MYSQL_ROW title_row = mysql_fetch_row(title_result);
+
+        if (!title_row)
+        {
+            mysql_free_result(title_result);
+            return crow::response(404, "Book not found");
+        }
+
+        std::string book_title = title_row[0];
+
+        mysql_free_result(title_result);
+
         auto body = crow::json::load(req.body);
 
         if (!body)
@@ -1841,22 +1872,100 @@ int main()
             return crow::response(400, "Restock quantity must be greater than zero");
         }
 
-        std::string query =
-        "UPDATE books SET quantity = quantity + " +
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (!statement)
+        {
+            return crow::response(
+                500,
+                "Failed to initialize database statement"
+            );
+        }
+
+        const char* query =
+            "UPDATE books "
+            "SET quantity = quantity + ? "
+            "WHERE book_id = ? "
+            "AND is_deleted = FALSE";
+
+        if (mysql_stmt_prepare(
+            statement,
+            query,
+            strlen(query)) != 0)
+        {
+            mysql_stmt_close(statement);
+
+            return crow::response(
+                500,
+                "Failed to prepare restock statement"
+            );
+        }
+
+        MYSQL_BIND parameters[2];
+        memset(parameters, 0, sizeof(parameters));
+
+        parameters[0].buffer_type = MYSQL_TYPE_LONG;
+
+        parameters[0].buffer = &restock_quantity;
+
+        parameters[1].buffer_type = MYSQL_TYPE_LONG;
+
+        parameters[1].buffer = &book_id;
+
+        if (mysql_stmt_bind_param(
+            statement,
+            parameters) != 0)
+        {
+            mysql_stmt_close(statement);
+
+            return crow::response(
+                500,
+                "Failed to bind restock parameters"
+            );
+        }
+
+        if (mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+
+            return crow::response(
+                500,
+                "Failed to restock book"
+            );
+        }
+
+        if (mysql_stmt_affected_rows(statement) == 0)
+        {
+            mysql_stmt_close(statement);
+
+            return crow::response(
+                404,
+                "Book not found"
+            );
+        }
+
+        mysql_stmt_close(statement);
+
+        std::string activity_description =
+            "Restocked book \"" +
+            book_title +
+            "\": added " +
             std::to_string(restock_quantity) +
-            " WHERE book_id = " + std::to_string(book_id);
+            " copies to inventory.";
 
-        if (mysql_query(connection, query.c_str()) != 0)
-        {
-        return crow::response(500, "Failed to restock book");
-        }
+        logActivity(
+            connection,
+            user_id,
+            book_id,
+            book_title,
+            "BOOK_RESTOCKED",
+            activity_description
+        );
 
-        if (mysql_affected_rows(connection) == 0)
-        {
-            return crow::response(404, "Book not found");
-        }
-
-        return crow::response(200, "Book restocked successfully");
+        return crow::response(
+            200, 
+            "Book restocked successfully"
+        );
     });
 
     // End-of-day setting
