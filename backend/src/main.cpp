@@ -12,8 +12,90 @@
 #include <cstring>
 #include <iomanip>
 
-void dailyStockCheck(MYSQL* connection)
+// One connection per request
+MYSQL* createDatabaseConnection()
 {
+    MYSQL* connection = mysql_init(nullptr);
+
+    if (!connection)
+    {
+        return nullptr;
+    }
+
+    bool enable_cleartext = true;
+
+    mysql_options(
+        connection,
+        MYSQL_ENABLE_CLEARTEXT_PLUGIN,
+        &enable_cleartext
+    );
+
+    const char* db_password =
+        std::getenv("BOOKSTORE_DB_PASSWORD");
+
+    if (!db_password)
+    {
+        mysql_close(connection);
+        return nullptr;
+    }
+
+    if (!mysql_real_connect(
+            connection,
+            "127.0.0.1",
+            "root",
+            db_password,
+            "bookstore_management",
+            3306,
+            nullptr,
+            0))
+    {
+        mysql_close(connection);
+        return nullptr;
+    }
+
+    return connection;
+}
+// RAII Wrapper to automatically close each connection
+struct DatabaseConnection
+{
+    MYSQL* connection;
+
+    DatabaseConnection()
+    {
+        connection = createDatabaseConnection();
+    }
+
+    ~DatabaseConnection()
+    {
+        if (connection)
+        {
+            mysql_close(connection);
+        }
+    }
+
+    bool isValid() const
+    {
+        return connection != nullptr;
+    }
+
+    MYSQL* get()
+    {
+        return connection;
+    }
+};
+
+void dailyStockCheck()
+{
+    DatabaseConnection db;
+
+
+    if (!db.isValid())
+    {
+        std::cerr << "Daily stock checker failed to connect to database\n";
+        return;
+    }
+
+    MYSQL* connection = db.get();
     std::string last_checked_date = "";
 
     while (true)
@@ -383,46 +465,9 @@ int main()
     return 1;
     }
 
-    // 1. Initialize MySQL
-    MYSQL* connection = mysql_init(nullptr);
-
-    if (!connection)
-    {
-        std::cerr << "MySQL Initialization failed!" << std::endl;
-        return 1;
-    }
-
-    // Enable cleartext password plugin
-    bool enable_cleartext = true;
-    mysql_options(connection, MYSQL_ENABLE_CLEARTEXT_PLUGIN, &enable_cleartext);
-
-    // Get database password from environment variable
-    const char* db_password = std::getenv("BOOKSTORE_DB_PASSWORD");
-
-    if (!db_password)
-    {
-        std::cerr << "BOOKSTORE_DB_PASSWORD environment variable is not set!\n";
-        mysql_close(connection);
-        return 1;
-    }
-
-    // 2. Connect to bookstore database
-    if (!mysql_real_connect(
-            connection,
-            "127.0.0.1",
-            "root",
-            db_password,
-            "bookstore_management",
-            3306,
-            nullptr,
-            0))
-    {
-        std::cerr << "Database Connection Failed: "
-                  << mysql_error(connection) << std::endl;
-
-        mysql_close(connection);
-        return 1;
-    }
+    // 1. Initialize
+    std::cout << "Starting Bookstore Management System..."
+          << std::endl;
 
     std::cout << "MySQL Database Connection Verified Successfully!"
               << std::endl;
@@ -447,8 +492,16 @@ int main()
         return "Bookstore Management System Backend is running.";
     });
 
-    CROW_ROUTE(app, "/trash")([&connection](const crow::request& req)
+    CROW_ROUTE(app, "/trash")([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -527,8 +580,16 @@ int main()
     });
 
     CROW_ROUTE(app, "/books/<int>/restore").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req, int book_id)
+    ([](const crow::request& req, int book_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -650,8 +711,16 @@ int main()
 
     // Deletion from trash
     CROW_ROUTE(app, "/trash/<int>").methods(crow::HTTPMethod::Delete)
-    ([&connection](const crow::request& req, int book_id)
+    ([](const crow::request& req, int book_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -813,9 +882,18 @@ int main()
         );
     });
 
-        // Books endpoint
-    CROW_ROUTE(app, "/books")([&connection](const crow::request& req)
+    // Books endpoint
+    CROW_ROUTE(app, "/books")([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -886,8 +964,17 @@ int main()
     });
 
     CROW_ROUTE(app, "/books").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -1156,8 +1243,16 @@ int main()
     });
 
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::PUT)
-    ([&connection](const crow::request& req, int book_id)
+    ([](const crow::request& req, int book_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -1722,8 +1817,16 @@ int main()
     }); 
 
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::Delete)
-    ([&connection](const crow::request& req, int book_id)
+    ([](const crow::request& req, int book_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -1804,8 +1907,16 @@ int main()
     });
     
     CROW_ROUTE(app, "/books/<int>/restock").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req, int book_id)
+    ([](const crow::request& req, int book_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -1970,8 +2081,16 @@ int main()
 
     // End-of-day setting
     CROW_ROUTE(app, "/settings/end-of-day")
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2024,8 +2143,16 @@ int main()
 
     // Update end-of-day setting
     CROW_ROUTE(app, "/settings/end-of-day").methods(crow::HTTPMethod::PUT)
-    ([&connection](const crow::request& req)
-    {   
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();  
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2075,8 +2202,16 @@ int main()
 
     // Low-stock check -- finds books currently at/below minimum stock.
     CROW_ROUTE(app, "/stock-check")
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
         if (token.empty())
         {
@@ -2132,8 +2267,16 @@ int main()
 
     // Generate a current stock report
     CROW_ROUTE(app, "/stock-report")
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
         if (token.empty())
         {
@@ -2187,9 +2330,16 @@ int main()
     });
 
     // Retrieve the saved automatic daily reports
-    CROW_ROUTE(app, "/daily-stock-report")
-    ([&connection](const crow::request& req)
+    CROW_ROUTE(app, "/daily-stock-report")([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2247,39 +2397,92 @@ int main()
 
     // Sales / Transactions
     CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
         {
-            return crow::response(401, "Authentication required");
+            return crow::response(
+                401,
+                "Authentication required"
+            );
         }
 
         int authenticated_user_id;
         std::string role;
 
-        if (!authenticateSession(connection, token, authenticated_user_id, role))
+        if (!authenticateSession(
+                connection,
+                token,
+                authenticated_user_id,
+                role))
         {
-            return crow::response(401, "Invalid or expired session");
+            return crow::response(
+                401,
+                "Invalid or expired session"
+            );
         }
 
         if (role != "admin" && role != "cashier")
         {
-            return crow::response(403, "Access denied");
+            return crow::response(
+                403,
+                "Access denied"
+            );
         }
+
         auto body = crow::json::load(req.body);
 
         if (!body)
         {
-            return crow::response(400, "Invalid JSON");
+            return crow::response(
+                400,
+                "Invalid JSON"
+            );
         }
 
         auto items = body["items"];
 
-        // process the sale items
+        if (!items || items.size() == 0)
+        {
+            return crow::response(
+                400,
+                "Transaction must contain at least one item"
+            );
+        }
+
+        /* Start database transaction. */
+        if (mysql_query(connection, "START TRANSACTION") != 0)
+        {
+            return crow::response(
+                500,
+                "Failed to start transaction"
+            );
+        }
+
         double total_amount = 0.0;
 
+        /* Store book information so we do not have to retrieve prices again later. */
+        struct SaleItem
+        {
+            int book_id;
+            int quantity;
+            double price;
+            std::string title;
+        };
+
+        std::vector<SaleItem> sale_items;
+
+        /* Check every requested book and calculate the total using database prices.*/
         for (const auto& item : items)
         {
             int book_id = item["book_id"].i();
@@ -2287,161 +2490,781 @@ int main()
 
             if (quantity <= 0)
             {
-                return crow::response(400, "Quantity must be greater than zero");
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    400,
+                    "Quantity must be greater than zero"
+                );
             }
 
-            std::string query =
-            "SELECT price, quantity FROM books WHERE book_id = " +
-            std::to_string(book_id);
+            /* Retrieve book information using a prepared statement.*/
+            MYSQL_STMT* statement =
+                mysql_stmt_init(connection);
 
-            if (mysql_query(connection, query.c_str()) != 0)
+            if (!statement)
             {
-                return crow::response(500, "Failed to check book");
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to initialize database statement"
+                );
             }
 
-            MYSQL_RES* result = mysql_store_result(connection);
+            const char* query =
+                "SELECT title, price, quantity "
+                "FROM books "
+                "WHERE book_id = ? "
+                "AND is_deleted = FALSE";
 
-            if (result == nullptr)
+            if (mysql_stmt_prepare(
+                    statement,
+                    query,
+                    strlen(query)) != 0)
             {
-                return crow::response(500, "Failed to retrieve book");
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to prepare book query"
+                );
             }
 
-            MYSQL_ROW row = mysql_fetch_row(result);
+            MYSQL_BIND parameters[1];
+            memset(parameters, 0, sizeof(parameters));
 
-            if (row == nullptr)
+            parameters[0].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            parameters[0].buffer =
+                &book_id;
+
+            if (mysql_stmt_bind_param(
+                    statement,
+                    parameters) != 0)
             {
-                mysql_free_result(result);
-                return crow::response(404, "Book not found");
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to bind book parameter"
+                );
             }
 
-            double price = std::stod(row[0]);
-            int available_quantity = std::stoi(row[1]);
+            if (mysql_stmt_execute(statement) != 0)
+            {
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
 
-            mysql_free_result(result);
+                return crow::response(
+                    500,
+                    "Failed to retrieve book"
+                );
+            }
+
+            char title_buffer[256];
+            double price = 0.0;
+            int available_quantity = 0;
+
+            MYSQL_BIND result_bindings[3];
+            memset(result_bindings, 0, sizeof(result_bindings));
+
+            unsigned long title_length = 0;
+
+            result_bindings[0].buffer_type =
+                MYSQL_TYPE_STRING;
+
+            result_bindings[0].buffer =
+                title_buffer;
+
+            result_bindings[0].buffer_length =
+                sizeof(title_buffer);
+
+            result_bindings[0].length =
+                &title_length;
+
+            result_bindings[1].buffer_type =
+                MYSQL_TYPE_DOUBLE;
+
+            result_bindings[1].buffer =
+                &price;
+
+            result_bindings[2].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            result_bindings[2].buffer =
+                &available_quantity;
+
+            if (mysql_stmt_bind_result(
+                    statement,
+                    result_bindings) != 0)
+            {
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to bind book result"
+                );
+            }
+
+            if (mysql_stmt_store_result(statement) != 0)
+            {
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to store book result"
+                );
+            }
+
+            int fetch_result =
+                mysql_stmt_fetch(statement);
+
+            if (fetch_result == MYSQL_NO_DATA)
+            {
+                mysql_stmt_free_result(statement);
+                mysql_stmt_close(statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    404,
+                    "Book not found"
+                );
+            }
+
+            mysql_stmt_free_result(statement);
+            mysql_stmt_close(statement);
+
+            std::string title(
+                title_buffer,
+                title_length
+            );
 
             if (quantity > available_quantity)
             {
-                return crow::response(400, "Insufficient stock");
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    400,
+                    "Insufficient stock for \"" +
+                    title +
+                    "\""
+                );
             }
 
-            total_amount += price * quantity;
+            total_amount +=
+                price * quantity;
+
+            SaleItem sale_item;
+
+            sale_item.book_id = book_id;
+            sale_item.quantity = quantity;
+            sale_item.price = price;
+            sale_item.title = title;
+
+            sale_items.push_back(sale_item);
         }
 
-        std::string transaction_query =
-        "INSERT INTO transactions (user_id, total_amount) VALUES (" +
-        std::to_string(authenticated_user_id) + ", " +
-        std::to_string(total_amount) + ")";
+        /*Create the transaction. */
+        MYSQL_STMT* transaction_statement =
+            mysql_stmt_init(connection);
 
-        if (mysql_query(connection, transaction_query.c_str()) != 0)
+        if (!transaction_statement)
         {
-            return crow::response(500, "Failed to create transaction");
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(
+                500,
+                "Failed to initialize transaction statement"
+            );
         }
 
-        unsigned long long transaction_id = mysql_insert_id(connection);
+        const char* transaction_query =
+            "INSERT INTO transactions "
+            "(user_id, total_amount) "
+            "VALUES (?, ?)";
 
-        for (const auto& item : items)
+        if (mysql_stmt_prepare(
+                transaction_statement,
+                transaction_query,
+                strlen(transaction_query)) != 0)
         {
-            int book_id = item["book_id"].i();
-            int quantity = item["quantity"].i();
+            mysql_stmt_close(transaction_statement);
+            mysql_query(connection, "ROLLBACK");
 
-            // Get the current price
-            std::string price_query =
-            "SELECT price FROM books WHERE book_id = " +
-            std::to_string(book_id);
+            return crow::response(
+                500,
+                "Failed to prepare transaction statement"
+            );
+        }
 
-            if (mysql_query(connection, price_query.c_str()) != 0)   
+        MYSQL_BIND transaction_parameters[2];
+        memset(
+            transaction_parameters,
+            0,
+            sizeof(transaction_parameters)
+        );
+
+        transaction_parameters[0].buffer_type =
+            MYSQL_TYPE_LONG;
+
+        transaction_parameters[0].buffer =
+            &authenticated_user_id;
+
+        transaction_parameters[1].buffer_type =
+            MYSQL_TYPE_DOUBLE;
+
+        transaction_parameters[1].buffer =
+            &total_amount;
+
+        if (mysql_stmt_bind_param(
+                transaction_statement,
+                transaction_parameters) != 0)
+        {
+            mysql_stmt_close(transaction_statement);
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(
+                500,
+                "Failed to bind transaction parameters"
+            );
+        }
+
+        if (mysql_stmt_execute(
+                transaction_statement) != 0)
+        {
+            mysql_stmt_close(transaction_statement);
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(
+                500,
+                "Failed to create transaction"
+            );
+        }
+
+        unsigned long long transaction_id =
+            mysql_stmt_insert_id(
+                transaction_statement
+            );
+
+        mysql_stmt_close(transaction_statement);
+
+        /*Record each item and reduce its stock.*/
+        for (const auto& sale_item : sale_items)
+        {
+            /* Insert transaction item.*/
+            MYSQL_STMT* item_statement =
+                mysql_stmt_init(connection);
+
+            if (!item_statement)
             {
-                return crow::response(500, "Failed to retrieve book price");
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to initialize transaction item statement"
+                );
             }
 
-            MYSQL_RES* result = mysql_store_result(connection);
+            const char* item_query =
+                "INSERT INTO transaction_items "
+                "(transaction_id, book_id, quantity, unit_price) "
+                "VALUES (?, ?, ?, ?)";
 
-            if (result == nullptr)
+            if (mysql_stmt_prepare(
+                    item_statement,
+                    item_query,
+                    strlen(item_query)) != 0)
             {
-            return crow::response(500, "Failed to retrieve book price");
+                mysql_stmt_close(item_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to prepare transaction item statement"
+                );
             }
 
-            MYSQL_ROW row = mysql_fetch_row(result);
+            int book_id = sale_item.book_id;
+            int quantity = sale_item.quantity;
+            double price = sale_item.price;
 
-            if (row == nullptr)
+            MYSQL_BIND item_parameters[4];
+
+            memset(
+                item_parameters,
+                0,
+                sizeof(item_parameters)
+            );
+
+            item_parameters[0].buffer_type =
+                MYSQL_TYPE_LONGLONG;
+
+            item_parameters[0].buffer =
+                &transaction_id;
+
+            item_parameters[1].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            item_parameters[1].buffer =
+                &book_id;
+
+            item_parameters[2].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            item_parameters[2].buffer =
+                &quantity;
+
+            item_parameters[3].buffer_type =
+                MYSQL_TYPE_DOUBLE;
+
+            item_parameters[3].buffer =
+                &price;
+
+            if (mysql_stmt_bind_param(
+                    item_statement,
+                    item_parameters) != 0)
             {
-            mysql_free_result(result);
-            return crow::response(404, "Book not found");
+                mysql_stmt_close(item_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to bind transaction item"
+                );
             }
 
-            double price = std::stod(row[0]);
-
-            mysql_free_result(result);
-
-            // Record the item in the transaction
-            std::string item_query =
-            "INSERT INTO transaction_items "
-            "(transaction_id, book_id, quantity, unit_price) VALUES (" +
-            std::to_string(transaction_id) + ", " +
-            std::to_string(book_id) + ", " +
-            std::to_string(quantity) + ", " +
-            std::to_string(price) + ")";
-
-            if (mysql_query(connection, item_query.c_str()) != 0)
+            if (mysql_stmt_execute(item_statement) != 0)
             {
-                return crow::response(500, "Failed to record transaction item");
+                mysql_stmt_close(item_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to record transaction item"
+                );
             }
 
-            // Reduce stock
-            std::string stock_query =
-            "UPDATE books SET quantity = quantity - " +
-            std::to_string(quantity) +
-            " WHERE book_id = " + std::to_string(book_id);
+            mysql_stmt_close(item_statement);
 
-            if (mysql_query(connection, stock_query.c_str()) != 0)
-            {
-                return crow::response(500, "Failed to update stock");
-            }
-            // Check if the book is now out of stock
-            std::string stock_check_query =
-            "SELECT title, quantity FROM books WHERE book_id = " +
-            std::to_string(book_id);
+            /* Reduce stock.*/
+            MYSQL_STMT* stock_statement =
+                mysql_stmt_init(connection);
 
-            if (mysql_query(connection, stock_check_query.c_str()) != 0)
+            if (!stock_statement)
             {
-                return crow::response(500, "Failed to check updated stock");
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to initialize stock statement"
+                );
             }
 
-            MYSQL_RES* stock_result = mysql_store_result(connection);
+            const char* stock_query =
+                "UPDATE books "
+                "SET quantity = quantity - ? "
+                "WHERE book_id = ? "
+                "AND is_deleted = FALSE "
+                "AND quantity >= ?";
 
-            if (stock_result == nullptr)
+            if (mysql_stmt_prepare(
+                    stock_statement,
+                    stock_query,
+                    strlen(stock_query)) != 0)
             {
-                return crow::response(500, "Failed to retrieve updated stock");
+                mysql_stmt_close(stock_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to prepare stock statement"
+                );
             }
 
-            MYSQL_ROW stock_row = mysql_fetch_row(stock_result);
+            MYSQL_BIND stock_parameters[3];
+            memset(
+                stock_parameters,
+                0,
+                sizeof(stock_parameters)
+            );
 
-            if (stock_row != nullptr && std::stoi(stock_row[1]) == 0)
+            stock_parameters[0].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            stock_parameters[0].buffer =
+                const_cast<int*>(
+                    &sale_item.quantity
+                );
+
+            stock_parameters[1].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            stock_parameters[1].buffer =
+                const_cast<int*>(
+                    &sale_item.book_id
+                );
+
+            stock_parameters[2].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            stock_parameters[2].buffer =
+                const_cast<int*>(
+                    &sale_item.quantity
+                );
+
+            if (mysql_stmt_bind_param(
+                    stock_statement,
+                    stock_parameters) != 0)
             {
-                std::string notification_query =
-                "INSERT INTO notifications (book_id, message) VALUES (" +
-                std::to_string(book_id) + ", '" +
-                std::string(stock_row[0]) + " is out of stock.')";
+                mysql_stmt_close(stock_statement);
+                mysql_query(connection, "ROLLBACK");
 
-                if (mysql_query(connection, notification_query.c_str()) != 0)
+                return crow::response(
+                    500,
+                    "Failed to bind stock parameters"
+                );
+            }
+
+            if (mysql_stmt_execute(stock_statement) != 0)
+            {
+                mysql_stmt_close(stock_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to update stock"
+                );
+            }
+
+            if (mysql_stmt_affected_rows(
+                    stock_statement) == 0)
+            {
+                mysql_stmt_close(stock_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    400,
+                    "Insufficient stock"
+                );
+            }
+
+            mysql_stmt_close(stock_statement);
+
+            /* Check whether the book is now out of stock.*/
+            MYSQL_STMT* notification_statement =
+                mysql_stmt_init(connection);
+
+            if (!notification_statement)
+            {
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to initialize stock check"
+                );
+            }
+
+            const char* notification_check_query =
+                "SELECT quantity "
+                "FROM books "
+                "WHERE book_id = ?";
+
+            if (mysql_stmt_prepare(
+                    notification_statement,
+                    notification_check_query,
+                    strlen(notification_check_query)) != 0)
+            {
+                mysql_stmt_close(notification_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to prepare stock check"
+                );
+            }
+
+            MYSQL_BIND notification_parameters[1];
+            memset(
+                notification_parameters,
+                0,
+                sizeof(notification_parameters)
+            );
+
+            notification_parameters[0].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            notification_parameters[0].buffer =
+                const_cast<int*>(
+                    &sale_item.book_id
+                );
+
+            if (mysql_stmt_bind_param(
+                    notification_statement,
+                    notification_parameters) != 0)
+            {
+                mysql_stmt_close(notification_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to bind stock check"
+                );
+            }
+
+            if (mysql_stmt_execute(
+                    notification_statement) != 0)
+            {
+                mysql_stmt_close(notification_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to check updated stock"
+                );
+            }
+
+            int updated_quantity = 0;
+
+            MYSQL_BIND notification_result[1];
+            memset(
+                notification_result,
+                0,
+                sizeof(notification_result)
+            );
+
+            notification_result[0].buffer_type =
+                MYSQL_TYPE_LONG;
+
+            notification_result[0].buffer =
+                &updated_quantity;
+
+            if (mysql_stmt_bind_result(
+                    notification_statement,
+                    notification_result) != 0)
+            {
+                mysql_stmt_close(notification_statement);
+                mysql_query(connection, "ROLLBACK");
+
+                return crow::response(
+                    500,
+                    "Failed to retrieve updated stock"
+                );
+            }
+
+            mysql_stmt_store_result(
+                notification_statement
+            );
+
+            if (mysql_stmt_fetch(
+                    notification_statement) == 0)
+            {
+                if (updated_quantity == 0)
                 {
-                    mysql_free_result(stock_result);
-                    return crow::response(500, "Failed to create notification");
-                }
-            }   
+                    MYSQL_STMT* insert_notification =
+                        mysql_stmt_init(connection);
 
-            mysql_free_result(stock_result);
+                    if (!insert_notification)
+                    {
+                        mysql_stmt_free_result(
+                            notification_statement
+                        );
+                        mysql_stmt_close(
+                            notification_statement
+                        );
+                        mysql_query(
+                            connection,
+                            "ROLLBACK"
+                        );
+
+                        return crow::response(
+                            500,
+                            "Failed to initialize notification statement"
+                        );
+                    }
+
+                    const char* notification_query =
+                        "INSERT INTO notifications "
+                        "(book_id, message) "
+                        "VALUES (?, ?)";
+
+                    if (mysql_stmt_prepare(
+                            insert_notification,
+                            notification_query,
+                            strlen(notification_query)) != 0)
+                    {
+                        mysql_stmt_close(
+                            insert_notification
+                        );
+                        mysql_stmt_free_result(
+                            notification_statement
+                        );
+                        mysql_stmt_close(
+                            notification_statement
+                        );
+                        mysql_query(
+                            connection,
+                            "ROLLBACK"
+                        );
+
+                        return crow::response(
+                            500,
+                            "Failed to prepare notification statement"
+                        );
+                    }
+
+                    std::string message =
+                        sale_item.title +
+                        " is out of stock.";
+
+                    MYSQL_BIND notification_bind[2];
+                    memset(
+                        notification_bind,
+                        0,
+                        sizeof(notification_bind)
+                    );
+
+                    unsigned long message_length =
+                        static_cast<unsigned long>(
+                            message.length()
+                        );
+
+                    notification_bind[0].buffer_type =
+                        MYSQL_TYPE_LONG;
+
+                    notification_bind[0].buffer =
+                        const_cast<int*>(
+                            &sale_item.book_id
+                        );
+
+                    notification_bind[1].buffer_type =
+                        MYSQL_TYPE_STRING;
+
+                    notification_bind[1].buffer =
+                        const_cast<char*>(
+                            message.c_str()
+                        );
+
+                    notification_bind[1].buffer_length =
+                        message_length;
+
+                    if (mysql_stmt_bind_param(
+                            insert_notification,
+                            notification_bind) != 0)
+                    {
+                        mysql_stmt_close(
+                            insert_notification
+                        );
+                        mysql_stmt_free_result(
+                            notification_statement
+                        );
+                        mysql_stmt_close(
+                            notification_statement
+                        );
+                        mysql_query(
+                            connection,
+                            "ROLLBACK"
+                        );
+
+                        return crow::response(
+                            500,
+                            "Failed to bind notification parameters"
+                        );
+                    }
+
+                    if (mysql_stmt_execute(
+                            insert_notification
+                        ) != 0)
+                    {
+                        mysql_stmt_close(
+                            insert_notification
+                        );
+                        mysql_stmt_free_result(
+                            notification_statement
+                        );
+                        mysql_stmt_close(
+                            notification_statement
+                        );
+                        mysql_query(
+                            connection,
+                            "ROLLBACK"
+                        );
+
+                        return crow::response(
+                            500,
+                            "Failed to create notification"
+                        );
+                    }
+
+                    mysql_stmt_close(
+                        insert_notification
+                    );
+                }
+            }
+
+            mysql_stmt_free_result(
+                notification_statement
+            );
+
+            mysql_stmt_close(
+                notification_statement
+            );
+
+            /* Record activity.*/
+            std::string activity_description =
+                "Sold " +
+                std::to_string(
+                    sale_item.quantity
+                ) +
+                " copies of \"" +
+                sale_item.title +
+                "\".";
+
+            logActivity(
+                connection,
+                authenticated_user_id,
+                sale_item.book_id,
+                sale_item.title,
+                "BOOK_SOLD",
+                activity_description
+            );
         }
 
-        return crow::response(201, "Transaction completed successfully");
-    
+        /* Everything succeeded.*/
+        if (mysql_query(connection, "COMMIT") != 0)
+        {
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(
+                500,
+                "Failed to complete transaction"
+            );
+        }
+
+        return crow::response(
+            201,
+            "Transaction completed successfully"
+        );
     });
 
 
     // Notifications
     CROW_ROUTE(app, "/notifications")
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2504,8 +3327,16 @@ int main()
 
     // Login endpoint
     CROW_ROUTE(app, "/login").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         auto body = crow::json::load(req.body);
 
         if (!body)
@@ -2650,8 +3481,16 @@ int main()
 
     // User Creation by admin
      CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::POST)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2724,8 +3563,16 @@ int main()
 
     // Get user list (By admin)
     CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::GET)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2782,8 +3629,16 @@ int main()
 
     // Lets the admin update the user's name, username, role, and optionally password
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::PUT)
-    ([&connection](const crow::request& req, int target_user_id)
+    ([](const crow::request& req, int target_user_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2875,8 +3730,16 @@ int main()
 
     // Delete users
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::Delete)
-    ([&connection](const crow::request& req, int target_user_id)
+    ([](const crow::request& req, int target_user_id)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -2925,8 +3788,16 @@ int main()
 
     // Activity logs
     CROW_ROUTE(app, "/activity-logs").methods(crow::HTTPMethod::Get)
-    ([&connection](const crow::request& req)
+    ([](const crow::request& req)
     {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -3030,14 +3901,11 @@ int main()
     });
 
     // Start Notification Scheduler (end of day)
-    std::thread stock_checker(dailyStockCheck, connection);
+    std::thread stock_checker(dailyStockCheck);
     stock_checker.detach();
 
     // Start server
     app.port(18080).multithreaded().run();
-
-    // 4. Close database connection
-    mysql_close(connection);
 
     return 0;
 }
