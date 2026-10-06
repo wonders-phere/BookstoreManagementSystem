@@ -948,7 +948,11 @@ int main()
             connection,
             "SELECT book_id, title, author, isbn, category, price, quantity, minimum_stock "
             "FROM books "
-            "WHERE is_deleted = FALSE") != 0)
+            "WHERE is_deleted = FALSE "
+            "ORDER BY title ASC") != 0
+            
+        )
+            
         {
             return crow::response(500, "Failed to retrieve books");
         }
