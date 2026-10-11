@@ -347,7 +347,6 @@ body {
 }
 
 /*Activity page buttons*/
-
 .activity-filters {
     display: flex;
     flex-wrap: wrap;
@@ -438,4 +437,255 @@ body {
 
 .secondary-button:hover {
     background: #f1f1f1;
+}
+
+/* Sales page*/
+.sales-section {
+    width: 90%;
+    max-width: 1200px;
+    margin: 30px auto;
+}
+
+.sales-section h2 {
+    margin-bottom: 20px;
+}
+
+#bookSearch {
+    width: 100%;
+    max-width: 500px;
+    padding: 10px;
+    margin-bottom: 25px;
+}
+
+/* Available books */
+#booksContainer {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 20px;
+}
+
+.book-card {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 20px;
+    background: #fff;
+}
+
+.book-card h3 {
+    margin-top: 0;
+}
+
+.book-card button {
+    margin-top: 10px;
+}
+
+
+/* Current sale */
+#cartContainer {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.cart-item {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 15px;
+    background: #fff;
+}
+
+.cart-item h3 {
+    margin-top: 0;
+}
+
+.cart-item button {
+    margin-right: 8px;
+}
+
+
+/* Total */
+#saleTotal {
+    margin-top: 25px;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+
+/* Complete sale */
+#completeSaleButton {
+    margin-top: 15px;
+    padding: 10px 20px;
+}
+
+/* Hover Effect */
+.book-card {
+    position: relative;
+}
+
+.book-tooltip {
+    display: none;
+    position: fixed;
+    width: 220px;
+    padding: 12px;
+    background: #ffffff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    z-index: 1000;
+    pointer-events: none;
+}
+
+.book-tooltip p {
+    margin: 4px 0;
+}
+
+.book-card.show-tooltip .book-tooltip {
+    display: block;
+}
+
+
+
+/* Sales cart table */
+.cart-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.cart-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+}
+
+.cart-table th,
+.cart-table td {
+    padding: 12px 15px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.cart-table th {
+    background: #f3f4f6;
+    font-weight: 600;
+}
+
+.cart-table tbody tr:hover {
+    background: #fafafa;
+}
+
+.quantity-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.quantity-controls button {
+    min-width: 30px;
+    padding: 5px 9px;
+}
+
+.remove-item {
+    color: #b42318;
+}
+
+
+/* Sales Confirmation Window */
+#saleConfirmationDialog {
+    width: min(90%, 450px);
+    border: none;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+
+#saleConfirmationDialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+#confirmationItems {
+    margin: 20px 0;
+}
+
+#confirmationItems li {
+    margin-bottom: 10px;
+}
+
+.confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+#confirmationMessage {
+    color: #b42318;
+}
+
+/* Confirmation window at center */
+#saleConfirmationDialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    width: min(90%, 480px);
+    max-height: 80vh;
+    overflow-y: auto;
+    border: none;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+
+#saleConfirmationDialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+/* Confirmation window table styling */
+
+.confirmation-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 16px;
+}
+
+.confirmation-table th,
+.confirmation-table td {
+    padding: 10px 8px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.confirmation-table th:last-child,
+.confirmation-table td:last-child {
+    text-align: center;
+    width: 90px;
+}
+
+.confirmation-table th {
+    background: #f3f4f6;
+}
+
+/* Out of stock for a book card*/
+.out-of-stock {
+    color: #b42318;
+}
+
+/* Low stock warning on book cards*/
+.low-stock {
+    color: #b54708;
+    font-weight: 600;
+}
+
+/* Style activity page for multiple sales*/
+.sale-book-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 5px 0;
+    border-bottom: 1px solid #eee;
+}
+
+.sale-book-item:last-child {
+    border-bottom: none;
 }

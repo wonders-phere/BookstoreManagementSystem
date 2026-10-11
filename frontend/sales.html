@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Sales</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <div class = "dashboard-layout">
+        <aside class="sidebar">
+            <h2>Bookstore</h2>
+            <nav id="navigation"></nav>
+            <button id="logoutButton">
+                Logout
+            </button>
+        </aside>
+
+        <main class="dashboard-main">
+            <header class="dashboard-header">
+                <div>
+                    <h1>Sales</h1>
+                    <p>Manage book sales and complete transactions.</p>
+                </div>
+            </header>
+
+            <section class="sales-section">
+
+                <h2>Available Books</h2>
+
+                <input
+                    type="text"
+                    id="bookSearch"
+                    placeholder="Search books..."
+                >
+
+                <div id="booksContainer"></div>
+
+                <p id="resultsCount"></p>
+
+                <div id="pagination"></div>
+
+            </section>
+
+
+            <section class="sales-section">
+
+                <h2>Current Sale</h2>
+
+                <div id="cartContainer"></div>
+
+                <div id="saleTotal">
+                    Total: ₦0.00
+                </div>
+
+                <button id="completeSaleButton">
+                    Complete Sale
+                </button>
+
+                <p id="saleMessage"></p>
+
+            </section>
+
+        </main>
+    </div>
+    
+    <dialog id="saleConfirmationDialog">
+        <h2>Confirm Sale</h2>
+
+        <p>Please review the transaction before proceeding.</p>
+
+        <div id="confirmationItems"></div>
+
+        <h3 id="confirmationTotal">Total: ₦0.00</h3>
+
+        <div class="confirmation-actions">
+            <button type="button" id="cancelSaleButton">
+                Cancel
+            </button>
+
+            <button type="button" id="confirmSaleButton">
+                Confirm Sale
+            </button>
+        </div>
+
+        <p id="confirmationMessage"></p>
+    </dialog>
+
+    <script src="js/navigation.js"></script>
+    <script src="js/sales.js"></script>
+
+</body>
+</html>

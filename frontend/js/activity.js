@@ -8,32 +8,25 @@ if (!sessionToken) {
 const staffFilter =
     document.getElementById("staffFilter");
 
-const activityFilter =
-    document.getElementById("activityFilter");
+const activityFilter = document.getElementById("activityFilter");
 
-const startDate =
-    document.getElementById("startDate");
+const startDate = document.getElementById("startDate");
 
-const endDate =
-    document.getElementById("endDate");
+const endDate = document.getElementById("endDate");
 
-const clearFilters =
-    document.getElementById("clearFilters");
+const clearFilters = document.getElementById("clearFilters");
 
 let activityData = [];
 
 setupNavigation();
 
-const activityMessage =
-    document.getElementById("activityMessage");
+const activityMessage = document.getElementById("activityMessage");
 
-const activityTableBody =
-    document.getElementById("activityTableBody");
+const activityTableBody = document.getElementById("activityTableBody");
 
 async function loadActivityLogs() {
 
-    activityMessage.textContent =
-        "Loading activity logs...";
+    activityMessage.textContent = "Loading activity logs...";
 
     try {
 
@@ -48,14 +41,10 @@ async function loadActivityLogs() {
             }
         );
 
-        const data =
-            await response.json();
+        const data = await response.json();
 
         if (!response.ok) {
-
-            activityMessage.textContent =
-                "Failed to load activity logs.";
-
+            activityMessage.textContent = "Failed to load activity logs.";
             return;
         }
 
@@ -72,16 +61,14 @@ async function loadActivityLogs() {
             error
         );
 
-        activityMessage.textContent =
-            "Unable to connect to the server.";
+        activityMessage.textContent = "Unable to connect to the server.";
     }
 }
 
 // Date formatter
 function formatDateTime(dateTime) {
 
-    const date =
-        new Date(dateTime.replace(" ", "T"));
+    const date = new Date(dateTime.replace(" ", "T"));
 
     return `
         ${date.toLocaleDateString("en-GB", {
@@ -110,14 +97,11 @@ function populateStaffFilter(activityList) {
 
     });
 
-    staffFilter.innerHTML =
-        `<option value="">All</option>`;
+    staffFilter.innerHTML = `<option value="">All</option>`;
 
     usernames.forEach(function (username) {
 
-        staffFilter.innerHTML +=
-            `<option value="${username}">${username}</option>`;
-
+        staffFilter.innerHTML += `<option value="${username}">${username}</option>`;
     });
 }
 
@@ -137,6 +121,10 @@ function populateActivityFilter() {
             label: "Restocked"
         },
         {
+            value: "BOOK_SOLD",
+            label: "Sold"
+        },
+        {
             value: "BOOK_TRASHED",
             label: "Moved to trash"
         },
@@ -150,8 +138,7 @@ function populateActivityFilter() {
         }
     ];
 
-    activityFilter.innerHTML =
-        `<option value="">All Activities</option>`;
+    activityFilter.innerHTML = `<option value="">All Activities</option>`;
 
     activities.forEach(function (activity) {
 
@@ -165,22 +152,15 @@ function populateActivityFilter() {
 
 function applyFilters(activityList) {
 
-    const selectedStaff =
-        staffFilter.value;
+    const selectedStaff = staffFilter.value;
 
-    const selectedActivity =
-        activityFilter.value;
+    const selectedActivity = activityFilter.value;
 
-    const filteredActivities =
-        activityList.filter(function (activity) {
+    const filteredActivities = activityList.filter(function (activity) {
 
-            const matchesStaff =
-                !selectedStaff ||
-                activity.username === selectedStaff;
+            const matchesStaff = !selectedStaff || activity.username === selectedStaff;
 
-            const matchesActivity =
-                !selectedActivity ||
-                activity.activity_type === selectedActivity;
+            const matchesActivity = !selectedActivity || activity.activity_type === selectedActivity;
 
             return matchesStaff && matchesActivity;
         });
@@ -190,39 +170,25 @@ function applyFilters(activityList) {
 
 function applyFilters(activityList) {
 
-    const selectedStaff =
-        staffFilter.value;
+    const selectedStaff = staffFilter.value;
 
-    const selectedActivity =
-        activityFilter.value;
+    const selectedActivity = activityFilter.value;
 
-    const selectedStartDate =
-        startDate.value;
+    const selectedStartDate = startDate.value;
 
-    const selectedEndDate =
-        endDate.value;
+    const selectedEndDate = endDate.value;
 
-    const filteredActivities =
-        activityList.filter(function (activity) {
+    const filteredActivities = activityList.filter(function (activity) {
 
-            const activityDate =
-                activity.created_at.substring(0, 10);
+            const activityDate = activity.created_at.substring(0, 10);
 
-            const matchesStaff =
-                !selectedStaff ||
-                activity.username === selectedStaff;
+            const matchesStaff = !selectedStaff || activity.username === selectedStaff;
 
-            const matchesActivity =
-                !selectedActivity ||
-                activity.activity_type === selectedActivity;
+            const matchesActivity = !selectedActivity || activity.activity_type === selectedActivity;
 
-            const matchesStartDate =
-                !selectedStartDate ||
-                activityDate >= selectedStartDate;
+            const matchesStartDate = !selectedStartDate || activityDate >= selectedStartDate;
 
-            const matchesEndDate =
-                !selectedEndDate ||
-                activityDate <= selectedEndDate;
+            const matchesEndDate = !selectedEndDate || activityDate <= selectedEndDate;
 
             return (
                 matchesStaff &&
@@ -245,19 +211,98 @@ clearFilters.addEventListener("click", function () {
     applyFilters(activityData);
 });
 
+
 function displayActivityLogs(activityList) {
 
     activityTableBody.innerHTML = "";
 
+    // Group the books belonging to the same sale.
+    const groupedActivities = [];
+    const salesByTransaction = new Map();
+
     activityList.forEach(function (activity) {
+
+        if (activity.activity_type === "SALE_COMPLETED") {
+
+            const transactionId = activity.transaction_id;
+
+            if (!salesByTransaction.has(transactionId)) {
+
+                const groupedSale = {
+                    ...activity,
+                    books: []
+                };
+
+                salesByTransaction.set(
+                    transactionId,
+                    groupedSale
+                );
+
+                groupedActivities.push(groupedSale);
+            }
+
+            const sale = salesByTransaction.get(transactionId);
+
+            // Avoid adding the same book twice if the API returns duplicates.
+            const bookTitle = activity.sale_book_title || "Unknown book";
+            const quantity = Number(activity.sale_quantity) || 0;
+
+            const existingBook = sale.books.find(function (book) {
+                return book.title === bookTitle;
+            });
+
+            if (existingBook) {
+                existingBook.quantity = Math.max(
+                    existingBook.quantity,
+                    quantity
+                );
+            } else {
+                sale.books.push({
+                    title: bookTitle,
+                    quantity: quantity
+                });
+            }
+
+        } else {
+
+            groupedActivities.push(activity);
+        }
+    });
+
+    groupedActivities.forEach(function (activity) {
 
         const book = activity.book_title || "-";
         let activityName = "";
         let details = "";
 
-        if (activity.activity_type === "BOOK_ADDED") {
+        if (activity.activity_type === "SALE_COMPLETED") {
+
+            activityName = "Sold";
+
+            const bookTitles = activity.books.map(function (book) {
+                return `<div class="sale-book-item">${book.title}</div>`;
+            }).join("");
+
+            details = activity.books.map(function (book) {
+                const copyLabel = book.quantity === 1 ? "copy" : "copies";
+
+                return `
+                    <div class="sale-book-item">
+                        ${book.quantity} ${copyLabel}
+                    </div>
+                `;
+            }).join("");
+
+            activity.saleBookTitles = bookTitles;
+
+        } else if (activity.activity_type === "BOOK_ADDED") {
 
             activityName = "Added to inventory";
+
+        } else if (activity.activity_type === "BOOK_SOLD") {
+
+            activityName = "Sold";
+            details = activity.description;
 
         } else if (activity.activity_type === "BOOK_TRASHED") {
 
@@ -275,10 +320,9 @@ function displayActivityLogs(activityList) {
 
             activityName = "Restocked";
 
-            const match =
-                activity.description.match(
-                    /added (\d+) copies to inventory/
-                );
+            const match = activity.description.match(
+                /added (\d+) copies to inventory/
+            );
 
             if (match) {
                 details = `${match[1]} copies added`;
@@ -288,32 +332,21 @@ function displayActivityLogs(activityList) {
 
             activityName = "Updated";
 
-            const match =
-                activity.description.match(
-                    /Updated book ".*?": (.*)\./
-                );
+            const match = activity.description.match(
+                /Updated book ".*?": (.*)\./
+            );
 
             if (match) {
 
-                const changes =
-                    match[1].split(", ");
+                const changes = match[1].split(", ");
 
                 details = changes.map(function (change) {
 
-                    const parts =
-                        change.split(": ");
-
-                    const field =
-                        parts[0];
-
-                    const values =
-                        parts[1].split(" -> ");
-
-                    const oldValue =
-                        values[0];
-
-                    const newValue =
-                        values[1];
+                    const parts = change.split(": ");
+                    const field = parts[0];
+                    const values = parts[1].split(" -> ");
+                    const oldValue = values[0];
+                    const newValue = values[1];
 
                     if (field === "price") {
                         return `Price: ₦${Number(oldValue).toLocaleString()} → ₦${Number(newValue).toLocaleString()}`;
@@ -349,41 +382,34 @@ function displayActivityLogs(activityList) {
             }
         }
 
-        const row =
-            document.createElement("tr");
+        const row = document.createElement("tr");
 
-        row.innerHTML = `
-            <td>${activity.username}</td>
+        row.innerHTML = `<td>${activity.username}</td>
 
-            <td>${book}</td>
+        <td>
+            ${
+                activity.activity_type === "SALE_COMPLETED"
+                    ? activity.saleBookTitles
+                    : book
+            }
+        </td>
 
-            <td>
-                <strong>${activityName}</strong>
+        <td>
+            <strong>${activityName}</strong>
+            ${details ? `<div>${details}</div>` : ""}
+        </td>
 
-                ${
-                    details
-                    ? `<div>${details}</div>`
-                    : ""
-                }
-            </td>
+        <td>${formatDateTime(activity.created_at)}</td>
+    `;
 
-            <td>${formatDateTime(activity.created_at)}</td>
-        `;
-
-        activityTableBody.appendChild(row);
+    activityTableBody.appendChild(row);
     });
 
     activityMessage.textContent =
-        `${activityList.length} activity record(s) found.`;
+        `${groupedActivities.length} activity record(s) found.`;
 }
-loadActivityLogs();
-staffFilter.addEventListener("change", function () {
-    applyFilters(activityData);
-});
 
-activityFilter.addEventListener("change", function () {
-    applyFilters(activityData);
-});
+loadActivityLogs();
 
 // Time filter event listeners
 staffFilter.addEventListener("change", function () {
