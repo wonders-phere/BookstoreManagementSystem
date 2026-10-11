@@ -474,6 +474,65 @@ bool logActivity(
     return true;
 }
 
+// Group/multiple sale log
+bool logSaleActivity(
+    MYSQL* connection,
+    int user_id,
+    unsigned long long transaction_id,
+    const std::string& description)
+{
+    const char* query =
+        "INSERT INTO activity_logs "
+        "(user_id, transaction_id, activity_type, description) "
+        "VALUES (?, ?, ?, ?)";
+
+    MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+    if (statement == nullptr)
+        return false;
+
+    if (mysql_stmt_prepare(
+            statement, query, strlen(query)) != 0)
+    {
+        std::cerr << mysql_stmt_error(statement) << std::endl;
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    std::string activity_type = "SALE_COMPLETED";
+
+    MYSQL_BIND parameters[4];
+    memset(parameters, 0, sizeof(parameters));
+
+    parameters[0].buffer_type = MYSQL_TYPE_LONG;
+    parameters[0].buffer = &user_id;
+
+    parameters[1].buffer_type = MYSQL_TYPE_LONGLONG;
+    parameters[1].buffer = &transaction_id;
+    parameters[1].is_unsigned = true;
+
+    parameters[2].buffer_type = MYSQL_TYPE_STRING;
+    parameters[2].buffer = activity_type.data();
+    parameters[2].buffer_length = activity_type.length();
+
+    parameters[3].buffer_type = MYSQL_TYPE_STRING;
+    parameters[3].buffer =
+        const_cast<char*>(description.c_str());
+    parameters[3].buffer_length = description.length();
+
+    bool success =
+        mysql_stmt_bind_param(statement, parameters) == 0 &&
+        mysql_stmt_execute(statement) == 0;
+
+    if (!success)
+    {
+        std::cerr << mysql_stmt_error(statement) << std::endl;
+    }
+
+    mysql_stmt_close(statement);
+    return success;
+}
+
 // Format Price to 2dp
 std::string formatPrice(double price)
 {
@@ -2793,8 +2852,8 @@ int main()
 
         const char* item_query =
             "INSERT INTO transaction_items "
-            "(transaction_id, book_id, quantity, unit_price) "
-            "VALUES (?, ?, ?, ?)";
+            "(transaction_id, book_id, book_title, quantity, unit_price) "
+            "VALUES (?, ?, ?, ?, ?)";
 
         if (mysql_stmt_prepare(
             item_statement.get(),
@@ -2856,7 +2915,7 @@ int main()
         }
 
         const char* stock_check_query =
-            "SELECT quantity "
+            "SELECT quantity, minimum_stock "
             "FROM books "
             "WHERE book_id = ?";
 
@@ -2911,7 +2970,8 @@ int main()
             int quantity = sale_item.quantity;
             double price = sale_item.price;
 
-            MYSQL_BIND item_parameters[4];
+            
+            MYSQL_BIND item_parameters[5];
 
             memset(
                 item_parameters,
@@ -2919,41 +2979,39 @@ int main()
                 sizeof(item_parameters)
             );
 
-            item_parameters[0].buffer_type =
-                MYSQL_TYPE_LONGLONG;
+            // 1. Transaction ID
+            item_parameters[0].buffer_type = MYSQL_TYPE_LONGLONG;
+            item_parameters[0].buffer = &transaction_id;
+            item_parameters[0].is_unsigned = true;
 
-            item_parameters[0].buffer =
-                &transaction_id;
+            // 2. Book ID
+            item_parameters[1].buffer_type = MYSQL_TYPE_LONG;
+            item_parameters[1].buffer = &book_id;
 
-            item_parameters[1].buffer_type =
-                MYSQL_TYPE_LONG;
+            // 3. Book title
+            item_parameters[2].buffer_type = MYSQL_TYPE_STRING;
+            item_parameters[2].buffer = const_cast<char*>(sale_item.title.c_str());
+            item_parameters[2].buffer_length = sale_item.title.length();
 
-            item_parameters[1].buffer =
-                &book_id;
+            // 4. Quantity
+            item_parameters[3].buffer_type = MYSQL_TYPE_LONG;
+            item_parameters[3].buffer = &quantity;
 
-            item_parameters[2].buffer_type =
-                MYSQL_TYPE_LONG;
-
-            item_parameters[2].buffer =
-                &quantity;
-
-            item_parameters[3].buffer_type =
-                MYSQL_TYPE_DOUBLE;
-
-            item_parameters[3].buffer =
-                &price;
+            // 5. Unit price
+            item_parameters[4].buffer_type = MYSQL_TYPE_DOUBLE;
+            item_parameters[4].buffer = &price;
 
             if (mysql_stmt_bind_param(
-                    item_statement.get(),
-                    item_parameters) != 0)
+                item_statement.get(),
+                item_parameters) != 0)
             {
                 mysql_query(connection, "ROLLBACK");
-
                 return crow::response(
                     500,
                     "Failed to bind transaction item"
                 );
             }
+
 
             if (mysql_stmt_execute(item_statement.get()) != 0)
             {
@@ -3056,8 +3114,9 @@ int main()
             }
 
             int updated_quantity = 0;
+            int minimum_stock = 0;
 
-            MYSQL_BIND notification_result[1];
+            MYSQL_BIND notification_result[2];
             memset(
                 notification_result,
                 0,
@@ -3065,12 +3124,14 @@ int main()
             );
 
             notification_result[0].buffer_type = MYSQL_TYPE_LONG;
-
             notification_result[0].buffer = &updated_quantity;
 
+            notification_result[1].buffer_type = MYSQL_TYPE_LONG;
+            notification_result[1].buffer = &minimum_stock;
+
             if (mysql_stmt_bind_result(
-                    stock_check_statement.get(),
-                    notification_result) != 0)
+                stock_check_statement.get(),
+                notification_result) != 0)
             {
                 mysql_query(connection, "ROLLBACK");
 
@@ -3103,69 +3164,73 @@ int main()
                 );
             }
 
-            if (fetch_result == 0 && updated_quantity == 0)
+            if (fetch_result == 0)
             {
-                std::string message =
-                sale_item.title +
-                " is out of stock.";
+                std::string message;
 
-                MYSQL_BIND notification_bind[2];
-                memset(
-                    notification_bind,
-                    0,
-                    sizeof(notification_bind)
-                );
-
-                unsigned long message_length =
-                    static_cast<unsigned long>(
-                        message.length()
-                    );
-
-                notification_bind[0].buffer_type = MYSQL_TYPE_LONG;
-
-                notification_bind[0].buffer = &book_id;
-
-                notification_bind[1].buffer_type = MYSQL_TYPE_STRING;
-
-                notification_bind[1].buffer = message.data();
-
-                notification_bind[1].buffer_length = message_length;
-
-                if (mysql_stmt_bind_param(
-                    notification_statement.get(),
-                    notification_bind) != 0)
+                if (updated_quantity == 0)
                 {
-                    mysql_stmt_free_result(
-                        stock_check_statement.get()
-                    );
-                    mysql_query(
-                        connection,
-                        "ROLLBACK"
-                    );
-
-                    return crow::response(
-                        500,
-                        "Failed to bind notification parameters"
-                    );
+                    message = sale_item.title + " is out of stock.";
+                }
+                else if (
+                    updated_quantity < minimum_stock &&
+                    updated_quantity + quantity >= minimum_stock)
+                {
+                    message = sale_item.title + " is low on stock. "
+                        "Remaining quantity: " +
+                        std::to_string(updated_quantity) + ".";
                 }
 
-                if (mysql_stmt_execute(
-                        notification_statement.get()
-                    ) != 0)
+                if (!message.empty())
                 {
-                    mysql_stmt_free_result(
-                        stock_check_statement.get()
-                    );
-                    mysql_query(
-                        connection,
-                        "ROLLBACK"
+                    MYSQL_BIND notification_bind[2];
+
+                    memset(
+                        notification_bind,
+                        0,
+                        sizeof(notification_bind)
                     );
 
-                    return crow::response(
-                        500,
-                        "Failed to create notification"
-                    );
-                    
+                    unsigned long message_length =
+                        static_cast<unsigned long>(message.length());
+
+                    notification_bind[0].buffer_type = MYSQL_TYPE_LONG;
+                    notification_bind[0].buffer = &book_id;
+
+                    notification_bind[1].buffer_type = MYSQL_TYPE_STRING;
+                    notification_bind[1].buffer = message.data();
+                    notification_bind[1].buffer_length = message_length;
+
+                    if (mysql_stmt_bind_param(
+                        notification_statement.get(),
+                        notification_bind) != 0)
+                    {
+                        mysql_stmt_free_result(
+                            stock_check_statement.get()
+                        );
+
+                        mysql_query(connection, "ROLLBACK");
+
+                        return crow::response(
+                            500,
+                            "Failed to bind notification parameters"
+                        );
+                    }
+
+                    if (mysql_stmt_execute(
+                        notification_statement.get()) != 0)
+                    {
+                        mysql_stmt_free_result(
+                            stock_check_statement.get()
+                        );
+
+                        mysql_query(connection, "ROLLBACK");
+
+                        return crow::response(
+                            500,
+                            "Failed to create notification"
+                        );
+                    }
                 }
             }
 
@@ -3182,14 +3247,24 @@ int main()
                 " copies of \"" +
                 sale_item.title +
                 "\".";
+        }
 
-            logActivity(
-                connection,
-                authenticated_user_id,
-                sale_item.book_id,
-                sale_item.title,
-                "BOOK_SOLD",
-                activity_description
+        std::string sale_description =
+            "Completed sale with " +
+            std::to_string(sale_items.size()) +
+            " different book title(s).";
+
+        if (!logSaleActivity(
+            connection,
+            authenticated_user_id,
+            transaction_id,
+            sale_description))
+        {
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(
+                500,
+                "Failed to record sale activity"
             );
         }
 
@@ -3795,10 +3870,18 @@ int main()
             "activity_logs.book_title, "
             "activity_logs.activity_type, "
             "activity_logs.description, "
-            "activity_logs.created_at "
+            "activity_logs.created_at, "
+            "activity_logs.transaction_id, "
+            "COALESCE(transaction_items.book_title, books.title), "
+            "transaction_items.quantity "
             "FROM activity_logs "
             "JOIN users "
             "ON activity_logs.user_id = users.user_id "
+            "LEFT JOIN transaction_items "
+            "ON activity_logs.transaction_id = "
+            "transaction_items.transaction_id "
+            "LEFT JOIN books "
+            "ON transaction_items.book_id = books.book_id "
             "ORDER BY activity_logs.created_at DESC";
 
         if (mysql_query(connection, query) != 0)
@@ -3848,6 +3931,15 @@ int main()
 
             response[index]["created_at"] =
                 row[5] ? row[5] : "";
+
+            response[index]["transaction_id"] =
+                row[6] ? std::stoi(row[6]) : 0;
+
+            response[index]["sale_book_title"] =
+                row[7] ? row[7] : "";
+
+            response[index]["sale_quantity"] =
+                row[8] ? std::stoi(row[8]) : 0;
 
             index++;
         }
