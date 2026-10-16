@@ -689,3 +689,159 @@ body {
 .sale-book-item:last-child {
     border-bottom: none;
 }
+
+/* Notification Page*/
+
+.dashboard-container {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sidebar {
+    flex: 0 0 240px;
+    width: 240px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#logout-button {
+    margin-top: auto;
+    padding: 12px;
+    cursor: pointer;
+}
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: 30px;
+    box-sizing: border-box;
+}
+
+.notification-card {
+    padding: 18px;
+    margin-bottom: 15px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: white;
+}
+
+.notification-card.unread {
+    border-left: 4px solid #2563eb;
+}
+
+.notification-message {
+    margin-top: 0;
+}
+
+.notification-date,
+.notification-status {
+    display: block;
+    margin: 10px 0;
+    color: #666;
+}
+
+.notification-card button {
+    padding: 8px 12px;
+    cursor: pointer;
+}
+
+@media (max-width: 700px) {
+    .dashboard-container {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        flex-basis: auto;
+    }
+
+    .main-content {
+        padding: 20px;
+    }
+}
+
+/* Notification page styling*/
+
+.notifications-section {
+    max-width: 1000px;
+    margin: 25px auto;
+}
+
+.notifications-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+#unread-count {
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: #e8efff;
+    color: #2454a6;
+    font-size: 14px;
+}
+
+.notification-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 18px;
+    margin-bottom: 14px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.notification-card.unread {
+    border-left: 4px solid #2454a6;
+    background: #f7f9ff;
+}
+
+.notification-details {
+    flex: 1;
+    min-width: 0;
+}
+
+.notification-message {
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+}
+
+.notification-date,
+.notification-status {
+    color: #666;
+    font-size: 13px;
+}
+
+.notification-card button {
+    padding: 9px 13px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.notification-card button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+@media (max-width: 600px) {
+    .notification-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .notifications-toolbar {
+        align-items: flex-start;
+    }
+}

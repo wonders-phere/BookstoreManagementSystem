@@ -40,14 +40,23 @@ CREATE TABLE transactions (
 
 -- Books contained in each transaction
 CREATE TABLE transaction_items (
-    transaction_item_id INT AUTO_INCREMENT PRIMARY KEY,
+    transaction_item_id INT NOT NULL AUTO_INCREMENT,
     transaction_id INT NOT NULL,
     book_id INT NOT NULL,
+    book_title VARCHAR(255) NULL,
     quantity INT NOT NULL,
-    unit_price DECIMAL(10, 2) NOT NULL,
+    unit_price DECIMAL(10,2) NOT NULL,
 
-    FOREIGN KEY (transaction_id) REFERENCES transactions(transaction_id),
-    FOREIGN KEY (book_id) REFERENCES books(book_id)
+    PRIMARY KEY (transaction_item_id),
+
+    KEY idx_transaction_items_transaction_id (transaction_id),
+    KEY idx_transaction_items_book_id (book_id),
+
+    FOREIGN KEY (transaction_id)
+        REFERENCES transactions(transaction_id),
+
+    FOREIGN KEY (book_id)
+        REFERENCES books(book_id)
 );
 
 
@@ -82,6 +91,7 @@ CREATE TABLE sessions (
 -- Activity logs
 CREATE TABLE activity_logs (
     activity_id INT AUTO_INCREMENT PRIMARY KEY,
+    transaction_id INT NULL,
     user_id INT NOT NULL,
     book_id INT NULL,
     book_title VARCHAR(255) NULL,
@@ -89,6 +99,28 @@ CREATE TABLE activity_logs (
     description VARCHAR(255) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
+    INDEX idx_activity_logs_transaction_id (transaction_id),
+
     FOREIGN KEY (user_id)
         REFERENCES users(user_id)
+);
+
+-- Shared Notification by users
+USE bookstore_management;
+
+CREATE TABLE user_notification_status (
+    notification_id INT NOT NULL,
+    user_id INT NOT NULL,
+    is_read TINYINT(1) NOT NULL DEFAULT 0,
+    read_at DATETIME NULL DEFAULT NULL,
+
+    PRIMARY KEY (notification_id, user_id),
+
+    FOREIGN KEY (notification_id)
+        REFERENCES notifications(notification_id)
+        ON DELETE CASCADE,
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE
 );

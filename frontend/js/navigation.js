@@ -22,7 +22,6 @@ function setupNavigation() {
             <a href="settings.html">Settings</a>
             <a href="activity.html">Activity</a>
             <a href="trash.html">Trash</a>
-            <a href="sales.html">Sales</a>
         
         `;
 

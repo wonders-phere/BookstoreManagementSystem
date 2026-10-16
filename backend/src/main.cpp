@@ -627,10 +627,11 @@ int main()
             return crow::response(500, "Failed to retrieve query result");
         }
 
-        crow::json::wvalue deleted_books;
+        crow::json::wvalue deleted_books =
+            crow::json::wvalue::list();
         int index = 0;
-        MYSQL_ROW row;
 
+        MYSQL_ROW row;
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
             deleted_books[index]["book_id"] = std::stoi(row[0]);
@@ -3319,11 +3320,16 @@ int main()
             return crow::response(403, "Access denied");
         }
 
-        if (mysql_query(
-            connection,
-            "SELECT notification_id, book_id, message, is_read, created_at "
-            "FROM notifications "
-            "ORDER BY created_at DESC") != 0)
+        std::string query =
+            "SELECT n.notification_id, n.book_id, n.message, "
+            "COALESCE(uns.is_read, 0) AS is_read, n.created_at "
+            "FROM notifications AS n "
+            "LEFT JOIN user_notification_status AS uns "
+            "ON n.notification_id = uns.notification_id "
+            "AND uns.user_id = " + std::to_string(user_id) + " "
+            "ORDER BY n.created_at DESC";
+
+        if (mysql_query(connection, query.c_str()) != 0)
         {
             return crow::response(500, "Failed to retrieve notifications");
         }
@@ -3336,9 +3342,7 @@ int main()
         }
 
         crow::json::wvalue notifications;
-
         int index = 0;
-
         MYSQL_ROW row;
 
         while ((row = mysql_fetch_row(result)) != nullptr)
@@ -3355,6 +3359,58 @@ int main()
         mysql_free_result(result);
 
         return crow::response(notifications);
+    });
+
+    // Endpoint to mark notification as read
+    CROW_ROUTE(app, "/notifications/<int>/read").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req, int notification_id)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin" &&
+            role != "cashier" &&
+            role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        std::string query =
+            "INSERT INTO user_notification_status "
+            "(notification_id, user_id, is_read, read_at) "
+            "VALUES (" + std::to_string(notification_id) + ", " +
+            std::to_string(user_id) + ", 1, NOW()) "
+            "ON DUPLICATE KEY UPDATE is_read = 1, read_at = NOW()";
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to mark notification as read");
+        }
+
+        crow::json::wvalue response;
+        response["message"] = "Notification marked as read";
+
+        return crow::response(response);
     });
 
     // Login endpoint
