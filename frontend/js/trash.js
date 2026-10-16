@@ -1,5 +1,4 @@
-const sessionToken =
-    localStorage.getItem("sessionToken");
+const sessionToken = localStorage.getItem("sessionToken");
 
 if (!sessionToken) {
     window.location.href = "index.html";
@@ -7,41 +6,34 @@ if (!sessionToken) {
 
 setupNavigation();
 
-const role =
-    localStorage.getItem("userRole");
+const role = localStorage.getItem("userRole");
 
-const trashMessage =
-    document.getElementById("trashMessage");
+const trashMessage = document.getElementById("trashMessage");
 
-const trashTableBody =
-    document.getElementById("trashTableBody");
+const trashTableBody = document.getElementById("trashTableBody");
 
 async function loadTrash() {
 
-    trashMessage.textContent =
-        "Loading deleted books...";
+    trashMessage.textContent = "Loading deleted books...";
 
     try {
-
         const response = await fetch(
             "http://localhost:18080/trash",
             {
                 method: "GET",
                 headers: {
-                    "Authorization":
-                        `Bearer ${sessionToken}`
+                    "Authorization": `Bearer ${sessionToken}`
                 }
             }
         );
 
-        const data =
-            await response.json();
+        const data = await response.json();
+        console.log("Trash response:", data);
+        console.log("Trash response:", data);
+        console.log("Response status:", response.status);
 
         if (!response.ok) {
-
-            trashMessage.textContent =
-                "Failed to load Trash.";
-
+            trashMessage.textContent = "Failed to load Trash.";
             return;
         }
 
@@ -54,8 +46,7 @@ async function loadTrash() {
             error
         );
 
-        trashMessage.textContent =
-            "Unable to connect to the server.";
+        trashMessage.textContent = "Unable to connect to the server.";
     }
 }
 
@@ -65,8 +56,7 @@ function displayTrash(bookList) {
 
     bookList.forEach(function (book) {
 
-        const row =
-            document.createElement("tr");
+        const row = document.createElement("tr");
 
         row.innerHTML = `
             <td>${book.title}</td>
@@ -101,8 +91,7 @@ function displayTrash(bookList) {
         trashTableBody.appendChild(row);
     });
 
-    trashMessage.textContent =
-        `${bookList.length} deleted book(s) found.`;
+    trashMessage.textContent = `${bookList.length} deleted book(s) found.`;
 
     document.querySelectorAll(".restore-book-button").forEach(
         function (button) {
@@ -111,8 +100,7 @@ function displayTrash(bookList) {
                 "click",
                 async function () {
 
-                    const bookId =
-                        Number(button.dataset.bookId);
+                    const bookId = Number(button.dataset.bookId);
 
                     const confirmed =
                         confirm(
@@ -136,8 +124,7 @@ function displayTrash(bookList) {
                             }
                         );
 
-                        const data =
-                            await response.text();
+                        const data = await response.text();
 
                         if (!response.ok) {
 
@@ -171,8 +158,7 @@ function displayTrash(bookList) {
                 "click",
                 async function () {
 
-                    const bookId =
-                        Number(button.dataset.bookId);
+                    const bookId = Number(button.dataset.bookId);
 
                     const confirmed =
                         confirm(
@@ -196,8 +182,7 @@ function displayTrash(bookList) {
                             }
                         );
 
-                        const data =
-                            await response.text();
+                        const data = await response.text();
 
                         if (!response.ok) {
 
