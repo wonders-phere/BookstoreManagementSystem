@@ -1006,11 +1006,10 @@ int main()
             }
         if (mysql_query(
             connection,
-            "SELECT book_id, title, author, isbn, category, price, quantity, minimum_stock "
+            "SELECT book_id, title, author, isbn, category, price, cost_price, quantity, minimum_stock "
             "FROM books "
             "WHERE is_deleted = FALSE "
             "ORDER BY title ASC") != 0
-            
         )
             
         {
@@ -1045,9 +1044,9 @@ int main()
             }
             books[index]["category"] = row[4];
             books[index]["price"] = std::stod(row[5]);
-            books[index]["quantity"] = std::stoi(row[6]);
-            books[index]["minimum_stock"] = std::stoi(row[7]);
-
+            books[index]["cost_price"] = std::stod(row[6]);
+            books[index]["quantity"] = std::stoi(row[7]);
+            books[index]["minimum_stock"] = std::stoi(row[8]);
             index++;
         }
 
@@ -1207,13 +1206,14 @@ int main()
         }
 
         double price = body["price"].d();
+        double cost_price = body["cost_price"].d();
         int quantity = body["quantity"].i();
         int minimum_stock = body["minimum_stock"].i();
 
         std::string query =
-        "INSERT INTO books "
-        "(title, author, isbn, category, price, quantity, minimum_stock) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)"; // Placeholders
+            "INSERT INTO books "
+            "(title, author, isbn, category, price, cost_price, quantity, minimum_stock) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"; // Placeholders
 
         // Initialize the prepared statement
         MYSQL_STMT* stmt = mysql_stmt_init(connection);
@@ -1240,8 +1240,8 @@ int main()
             );
         }
 
-        // Bind the 7 values to the 7 placeholders
-        MYSQL_BIND bind[7];
+        // Bind the 8 values to the 8 placeholders
+        MYSQL_BIND bind[8];
 
         memset(bind, 0, sizeof(bind));
 
@@ -1271,11 +1271,14 @@ int main()
         bind[4].buffer_type = MYSQL_TYPE_DOUBLE;
         bind[4].buffer = &price;
 
-        bind[5].buffer_type = MYSQL_TYPE_LONG;
-        bind[5].buffer = &quantity;
+        bind[5].buffer_type = MYSQL_TYPE_DOUBLE;
+        bind[5].buffer = &cost_price;
 
         bind[6].buffer_type = MYSQL_TYPE_LONG;
-        bind[6].buffer = &minimum_stock;
+        bind[6].buffer = &quantity;
+
+        bind[7].buffer_type = MYSQL_TYPE_LONG;
+        bind[7].buffer = &minimum_stock;
 
         // Bind them
         if (mysql_stmt_bind_param(stmt, bind) != 0)
@@ -1369,7 +1372,7 @@ int main()
 
         // Retrieve existing details
         std::string select_query =
-            "SELECT title, author, isbn, category, price, quantity, minimum_stock "
+            "SELECT title, author, isbn, category, price, cost_price, quantity, minimum_stock "
             "FROM books "
             "WHERE book_id = " +
             std::to_string(book_id) +
@@ -1400,8 +1403,7 @@ int main()
         );
         }
 
-        MYSQL_ROW existing_row =
-            mysql_fetch_row(existing_result);
+        MYSQL_ROW existing_row = mysql_fetch_row(existing_result);
 
         if (existing_row == nullptr)
         {
@@ -1414,11 +1416,9 @@ int main()
         }
 
         // Store the values
-        std::string old_title =
-            existing_row[0];
+        std::string old_title = existing_row[0];
 
-        std::string old_author =
-            existing_row[1];
+        std::string old_author = existing_row[1];
 
         std::string old_isbn =
             existing_row[2] == nullptr
@@ -1430,14 +1430,10 @@ int main()
             ? ""
             : existing_row[3];
 
-        double old_price =
-            std::stod(existing_row[4]);
-
-        int old_quantity =
-            std::stoi(existing_row[5]);
-
-        int old_minimum_stock =
-            std::stoi(existing_row[6]);
+        double old_price = std::stod(existing_row[4]);
+        double old_cost_price = std::stod(existing_row[5]);
+        int old_quantity = std::stoi(existing_row[6]);
+        int old_minimum_stock = std::stoi(existing_row[7]);
 
         mysql_free_result(existing_result);
 
@@ -1454,6 +1450,7 @@ int main()
         std::string category = body["category"].s();
 
         double price = body["price"].d();
+        double cost_price = body["cost_price"].d();
         int quantity = body["quantity"].i();
         int minimum_stock = body["minimum_stock"].i();
 
@@ -1490,6 +1487,16 @@ int main()
             formatPrice(old_price) +
             " -> " +
             formatPrice(price) +
+            ", ";
+        }
+
+        if (old_cost_price != cost_price)
+        {
+            changes +=
+            "cost price: " +
+            formatPrice(old_cost_price) +
+            " -> " +
+            formatPrice(cost_price) +
             ", ";
         }
 
@@ -1614,8 +1621,7 @@ int main()
                 );
             }
 
-            int fetch_result =
-            mysql_stmt_fetch(duplicate_stmt);
+            int fetch_result = mysql_stmt_fetch(duplicate_stmt);
 
             if (fetch_result == 0)
             {
@@ -1768,15 +1774,16 @@ int main()
         }
 
         std::string query =
-        "UPDATE books SET "
-        "title = ?, "
-        "author = ?, "
-        "isbn = ?, "
-        "category = ?, "
-        "price =  ?, "
-        "quantity =   ?, "
-        "minimum_stock = ? "
-        "WHERE book_id = ?";
+            "UPDATE books SET "
+            "title = ?, "
+            "author = ?, "
+            "isbn = ?, "
+            "category = ?, "
+            "price = ?, "
+            "cost_price = ?, "
+            "quantity = ?, "
+            "minimum_stock = ? "
+            "WHERE book_id = ?";
 
         // Initialize the prepared statement
         MYSQL_STMT* stmt = mysql_stmt_init(connection);
@@ -1803,8 +1810,8 @@ int main()
             );
         }
 
-        // Bind the 8 values to the 8 placeholders
-        MYSQL_BIND bind[8];
+        // Bind the 9 values to the 9 placeholders
+        MYSQL_BIND bind[9];
 
         memset(bind, 0, sizeof(bind));
 
@@ -1834,14 +1841,17 @@ int main()
         bind[4].buffer_type = MYSQL_TYPE_DOUBLE;
         bind[4].buffer = &price;
 
-        bind[5].buffer_type = MYSQL_TYPE_LONG;
-        bind[5].buffer = &quantity;
+        bind[5].buffer_type = MYSQL_TYPE_DOUBLE;
+        bind[5].buffer = &cost_price;
 
         bind[6].buffer_type = MYSQL_TYPE_LONG;
-        bind[6].buffer = &minimum_stock;
+        bind[6].buffer = &quantity;
 
         bind[7].buffer_type = MYSQL_TYPE_LONG;
-        bind[7].buffer = &book_id;
+        bind[7].buffer = &minimum_stock;
+
+        bind[8].buffer_type = MYSQL_TYPE_LONG;
+        bind[8].buffer = &book_id;
 
         // Bind them
         if (mysql_stmt_bind_param(stmt, bind) != 0)
@@ -2569,6 +2579,7 @@ int main()
             int book_id;
             int quantity;
             double price;
+            double cost_price;
             std::string title;
         };
 
@@ -2589,7 +2600,7 @@ int main()
         MYSQL_STMT* statement = book_statement.get();
 
         const char* book_query =
-            "SELECT title, price, quantity "
+            "SELECT title, price, cost_price, quantity "
             "FROM books "
             "WHERE book_id = ? "
             "AND is_deleted = FALSE";
@@ -2659,33 +2670,28 @@ int main()
         
             char title_buffer[256];
             double price = 0.0;
+            double cost_price = 0.0;
             int available_quantity = 0;
 
-            MYSQL_BIND result_bindings[3];
+            MYSQL_BIND result_bindings[4];
 
-            memset(
-                result_bindings,
-                0,
-                sizeof(result_bindings)
-            );
+            memset(result_bindings, 0, sizeof(result_bindings));
 
             unsigned long title_length = 0;
 
             result_bindings[0].buffer_type = MYSQL_TYPE_STRING;
-
             result_bindings[0].buffer = title_buffer;
-
             result_bindings[0].buffer_length = sizeof(title_buffer);
-
             result_bindings[0].length = &title_length;
 
             result_bindings[1].buffer_type = MYSQL_TYPE_DOUBLE;
-
             result_bindings[1].buffer = &price;
 
-            result_bindings[2].buffer_type = MYSQL_TYPE_LONG;
+            result_bindings[2].buffer_type = MYSQL_TYPE_DOUBLE;
+            result_bindings[2].buffer = &cost_price;
 
-            result_bindings[2].buffer = &available_quantity;
+            result_bindings[3].buffer_type = MYSQL_TYPE_LONG;
+            result_bindings[3].buffer = &available_quantity;
 
             if (mysql_stmt_bind_result(
                 statement,
@@ -2758,6 +2764,7 @@ int main()
             sale_item.book_id = book_id;
             sale_item.quantity = quantity;
             sale_item.price = price;
+            sale_item.cost_price = cost_price;
             sale_item.title = title;
 
             sale_items.push_back(sale_item);
@@ -2853,8 +2860,9 @@ int main()
 
         const char* item_query =
             "INSERT INTO transaction_items "
-            "(transaction_id, book_id, book_title, quantity, unit_price) "
-            "VALUES (?, ?, ?, ?, ?)";
+            "(transaction_id, book_id, book_title, quantity, "
+            "unit_price, cost_price) "
+            "VALUES (?, ?, ?, ?, ?, ?)";
 
         if (mysql_stmt_prepare(
             item_statement.get(),
@@ -2936,7 +2944,7 @@ int main()
         // Notification statement
         PreparedStatement notification_statement(connection);
 
-        if (!stock_check_statement.isValid())
+        if (!notification_statement.isValid())
         {
             mysql_query(connection, "ROLLBACK");
 
@@ -2970,9 +2978,10 @@ int main()
             int book_id = sale_item.book_id;
             int quantity = sale_item.quantity;
             double price = sale_item.price;
+            double cost_price = sale_item.cost_price;
 
             
-            MYSQL_BIND item_parameters[5];
+            MYSQL_BIND item_parameters[6];
 
             memset(
                 item_parameters,
@@ -3001,6 +3010,9 @@ int main()
             // 5. Unit price
             item_parameters[4].buffer_type = MYSQL_TYPE_DOUBLE;
             item_parameters[4].buffer = &price;
+            // 6. Cost Price
+            item_parameters[5].buffer_type = MYSQL_TYPE_DOUBLE;
+            item_parameters[5].buffer = &cost_price;
 
             if (mysql_stmt_bind_param(
                 item_statement.get(),

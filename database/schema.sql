@@ -21,6 +21,7 @@ CREATE TABLE books (
     isbn VARCHAR(20) UNIQUE,
     category VARCHAR(100),
     price DECIMAL(10, 2) NOT NULL,
+    cost_price DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
     quantity INT NOT NULL DEFAULT 0,
     minimum_stock INT NOT NULL DEFAULT 5,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE
@@ -46,6 +47,7 @@ CREATE TABLE transaction_items (
     book_title VARCHAR(255) NULL,
     quantity INT NOT NULL,
     unit_price DECIMAL(10,2) NOT NULL,
+    cost_price DECIMAL(10, 2) NULL,
 
     PRIMARY KEY (transaction_item_id),
 

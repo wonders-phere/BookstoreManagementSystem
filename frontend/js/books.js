@@ -132,29 +132,23 @@ addBookForm.addEventListener(
 
         event.preventDefault();
 
-        const title =
-            document.getElementById("bookTitle").value.trim();
+        const title = document.getElementById("bookTitle").value.trim();
 
-        const author =
-            document.getElementById("bookAuthor").value.trim();
+        const author = document.getElementById("bookAuthor").value.trim();
 
-        const isbn =
-            document.getElementById("bookIsbn").value.trim();
+        const isbn = document.getElementById("bookIsbn").value.trim();
 
-        const category =
-            document.getElementById("bookCategory").value.trim();
+        const category = document.getElementById("bookCategory").value.trim();
 
-        const price =
-            document.getElementById("bookPrice").value;
+        const price = document.getElementById("bookPrice").value;
+        
+        const costPrice = document.getElementById("bookCostPrice").value;
 
-        const quantity =
-            document.getElementById("bookQuantity").value;
+        const quantity = document.getElementById("bookQuantity").value;
 
-        const minimumStock =
-            document.getElementById("bookMinimumStock").value;
+        const minimumStock = document.getElementById("bookMinimumStock").value;
 
-        const addBookSuccessMessage =
-            document.getElementById("addBookSuccessMessage");
+        const addBookSuccessMessage = document.getElementById("addBookSuccessMessage");
 
         console.log({
             title,
@@ -162,9 +156,21 @@ addBookForm.addEventListener(
             isbn,
             category,
             price,
+            costPrice,
             quantity,
             minimumStock
         });
+
+        if (
+            price === "" ||
+            costPrice === "" ||
+            Number(price) < 0 ||
+            Number(costPrice) < 0
+            ) {
+                addBookSuccessMessage.textContent =
+                    "Selling price and cost price must be non-negative.";
+                return;
+            }
 
         try {
 
@@ -190,6 +196,7 @@ addBookForm.addEventListener(
                         isbn: isbn,
                         category: category,
                         price: Number(price),
+                        cost_price: Number(costPrice),
                         quantity: Number(quantity),
                         minimum_stock: Number(minimumStock)
                     })
@@ -307,6 +314,7 @@ function displayBooks(bookList) {
         <td>${book.isbn || "-"}</td>
         <td>${book.category || "-"}</td>
         <td>₦${Number(book.price).toLocaleString()}</td>
+        <td>₦${Number(book.cost_price).toLocaleString()}</td>
         <td>${book.quantity}</td>
         <td>
             ${
@@ -339,8 +347,7 @@ function displayBooks(bookList) {
         booksTableBody.appendChild(row);
     });
 
-    booksMessage.textContent =
-        `${bookList.length} book(s) found.`;
+    booksMessage.textContent = `${bookList.length} book(s) found.`;
 
     document.querySelectorAll(".edit-book-button").forEach(
         function (button) {
@@ -357,17 +364,23 @@ function displayBooks(bookList) {
 
                 editingBookId = book.book_id;
 
-                document.querySelector("#addBookModal h2").textContent =
-                    "Edit Book";
+                document.querySelector("#addBookModal h2").textContent = "Edit Book";
 
                 document.getElementById("bookTitle").value = book.title;
+
                 document.getElementById("bookAuthor").value = book.author;
+
                 document.getElementById("bookIsbn").value = book.isbn || "";
+
                 document.getElementById("bookCategory").value = book.category || "";
+
                 document.getElementById("bookPrice").value = book.price;
+
+                document.getElementById("bookCostPrice").value = book.cost_price ?? "";
+
                 document.getElementById("bookQuantity").value = book.quantity;
-                document.getElementById("bookMinimumStock").value =
-                    book.minimum_stock;
+
+                document.getElementById("bookMinimumStock").value = book.minimum_stock;
 
                 document.querySelector(
                     "#addBookForm button[type='submit']"
@@ -395,21 +408,17 @@ function displayBooks(bookList) {
                         return;
                     }
 
-                    restockingBookId =
-                        book.book_id;
+                    restockingBookId = book.book_id;
 
-                    restockBookTitle.textContent =
-                        book.title;
+                    restockBookTitle.textContent = book.title;
 
-                    restockCurrentQuantity.textContent =
-                        book.quantity;
+                    restockCurrentQuantity.textContent = book.quantity;
 
                     restockQuantity.value = "";
 
                     restockMessage.textContent = "";
 
-                    restockBookModal.style.display =
-                        "flex";
+                    restockBookModal.style.display = "flex";
 
                     restockQuantity.focus();
                 }
@@ -574,8 +583,7 @@ document.getElementById("bookSearch").addEventListener(
     "input",
     function () {
 
-        const searchTerm =
-            this.value.trim().toLowerCase();
+        const searchTerm = this.value.trim().toLowerCase();
 
         const filteredBooks = books.filter(function (book) {
 
