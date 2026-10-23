@@ -52,10 +52,14 @@ async function loadDashboardData() {
             }
         );
 
-        const lowStockBooks = await stockResponse.json();
+        if (!stockResponse.ok) {
+            throw new Error("Failed to fetch low-stock count");
+        }
+
+        const lowStockData = await stockResponse.json();
 
         document.getElementById("lowStock").textContent =
-            lowStockBooks.length;
+            lowStockData.low_stock_count;
 
 
         const outOfStockBooks = books.filter(
