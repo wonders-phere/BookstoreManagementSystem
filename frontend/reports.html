@@ -1,0 +1,155 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Admin Reports | Bookstore Management System</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <div class="app-container">
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <h2>Bookstore</h2>
+
+            <nav id="navigation"></nav>
+
+            <button id="logoutButton" type="button">
+                Logout
+            </button>
+        </aside>
+
+        <!-- Main page content -->
+        <div class="main-content">
+
+            <!-- Page header -->
+            <header class="page-header">
+                <div>
+                    <h1>Business Reports</h1>
+                    <p id="welcomeMessage">Admin Reports</p>
+                </div>
+            </header>
+
+            <main id="adminReports">
+
+                <!-- Sales summary -->
+                <section class="report-section">
+                    <h2>Sales Summary</h2>
+
+                    <div class="report-cards">
+                        <article class="report-card">
+                            <h3>Total Transactions</h3>
+                            <p id="transactionCount">—</p>
+                        </article>
+
+                        <article class="report-card">
+                            <h3>Copies Sold</h3>
+                            <p id="copiesSold">—</p>
+                        </article>
+
+                        <article class="report-card">
+                            <h3>Total Revenue</h3>
+                            <p id="totalRevenue">—</p>
+                        </article>
+
+                        <article class="report-card">
+                            <h3>Gross Profit</h3>
+                            <p id="grossProfit">—</p>
+                        </article>
+                    </div>
+
+                    <p id="unknownCostNotice"></p>
+                </section>
+
+                <!-- Daily sales charts -->
+                <section class="report-section">
+                    <h2>Daily Sales Performance</h2>
+
+                    <div class="chart-container">
+                        <canvas id="revenueChart"></canvas>
+                    </div>
+
+                    <div class="chart-container">
+                        <canvas id="profitChart"></canvas>
+                    </div>
+                </section>
+
+                <!-- Category performance -->
+                <section class="report-section">
+                    <h2>Best-Selling Categories</h2>
+
+                    <label for="categorySort">Sort categories by:</label>
+
+                    <select id="categorySort">
+                        <option value="quantity">Copies sold</option>
+                        <option value="revenue">Revenue</option>
+                    </select>
+
+                    <div class="chart-container">
+                        <canvas id="categoryChart"></canvas>
+                    </div>
+                </section>
+
+                <!-- Book performance -->
+                <section class="report-section">
+                    <h2>Best-Selling Books</h2>
+
+                    <div class="report-filters">
+                        <div>
+                            <label for="bookCategory">Category</label>
+                            <input
+                                type="text"
+                                id="bookCategory"
+                                placeholder="Enter category"
+                            >
+                        </div>
+
+                        <div>
+                            <label for="startDate">Start date</label>
+                            <input type="date" id="startDate">
+                        </div>
+
+                        <div>
+                            <label for="endDate">End date</label>
+                            <input type="date" id="endDate">
+                        </div>
+
+                        <div>
+                            <label for="bookSort">Sort books by:</label>
+                            <select id="bookSort">
+                                <option value="quantity">Copies sold</option>
+                                <option value="revenue">Revenue</option>
+                            </select>
+                        </div>
+
+                        <button id="applyFilters" type="button">
+                            Apply Filters
+                        </button>
+                    </div>
+
+                    <div class="chart-container">
+                        <canvas id="bookChart"></canvas>
+                    </div>
+
+                    <p id="bookReportMessage"></p>
+                </section>
+
+                <p id="reportError" role="alert"></p>
+
+            </main>
+        </div>
+
+    </div>
+
+    <script src="js/navigation.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="js/reports.js"></script>
+
+</body>
+</html>
