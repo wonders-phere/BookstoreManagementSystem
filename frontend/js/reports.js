@@ -55,10 +55,7 @@ function formatCurrency(amount) {
 }
 
 // Chart function
-
-
-let revenueChartInstance = null;
-let profitChartInstance = null;
+let salesPerformanceChartInstance = null;
 
 function renderDailySalesCharts(dailySales) {
     const labels = dailySales.map(item => item.date);
@@ -71,97 +68,85 @@ function renderDailySalesCharts(dailySales) {
         item => Number(item.gross_profit ?? 0)
     );
 
-    // Revenue chart
-    const revenueCanvas = document.getElementById("revenueChart");
+    const canvas = document.getElementById("salesPerformanceChart");
 
-    if (revenueChartInstance) {
-        revenueChartInstance.destroy();
+    if (salesPerformanceChartInstance) {
+        salesPerformanceChartInstance.destroy();
     }
 
-    revenueChartInstance = new Chart(revenueCanvas, {
+    salesPerformanceChartInstance = new Chart(canvas, {
         type: "line",
+
         data: {
             labels: labels,
-            datasets: [{
-                label: "Daily Revenue (₦)",
-                data: revenueValues,
-                borderColor: "#2563eb",
-                backgroundColor: "rgba(37, 99, 235, 0.12)",
-                fill: true,
-                tension: 0.3
-            }]
+
+            datasets: [
+                {
+                    label: "Revenue (₦)",
+                    data: revenueValues,
+                    borderColor: "#2563eb",
+                    backgroundColor: "rgba(37, 99, 235, 0.10)",
+                    borderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.3,
+                    fill: false
+                },
+                {
+                    label: "Gross Profit (₦)",
+                    data: profitValues,
+                    borderColor: "#16a34a",
+                    backgroundColor: "rgba(22, 163, 74, 0.10)",
+                    borderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    tension: 0.3,
+                    fill: false
+                }
+            ]
         },
+
         options: {
             responsive: true,
             maintainAspectRatio: false,
+
             interaction: {
                 intersect: false,
                 mode: "index"
             },
+
             plugins: {
                 legend: {
-                    display: true
+                    display: true,
+                    position: "top"
                 },
+
                 tooltip: {
                     callbacks: {
                         label: context =>
-                            `Revenue: ${formatCurrency(context.parsed.y)}`
+                            `${context.dataset.label.replace(" (₦)", "")}: ${
+                                formatCurrency(context.parsed.y)
+                            }`
                     }
                 }
             },
+
             scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        callback: value =>
-                            `₦${Number(value).toLocaleString("en-NG")}`
+                x: {
+                    title: {
+                        display: true,
+                        text: "Date"
                     }
-                }
-            }
-        }
-    });
-
-    // Gross profit chart
-    const profitCanvas = document.getElementById("profitChart");
-
-    if (profitChartInstance) {
-        profitChartInstance.destroy();
-    }
-
-    profitChartInstance = new Chart(profitCanvas, {
-        type: "line",
-        data: {
-            labels: labels,
-            datasets: [{
-                label: "Daily Gross Profit (₦)",
-                data: profitValues,
-                borderColor: "#16a34a",
-                backgroundColor: "rgba(22, 163, 74, 0.12)",
-                fill: true,
-                tension: 0.3
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-                intersect: false,
-                mode: "index"
-            },
-            plugins: {
-                legend: {
-                    display: true
                 },
-                tooltip: {
-                    callbacks: {
-                        label: context =>
-                            `Gross profit: ${formatCurrency(context.parsed.y)}`
-                    }
-                }
-            },
-            scales: {
+
                 y: {
                     beginAtZero: true,
+
+                    title: {
+                        display: true,
+                        text: "Amount (₦)"
+                    },
+
                     ticks: {
                         callback: value =>
                             `₦${Number(value).toLocaleString("en-NG")}`
@@ -208,5 +193,271 @@ async function loadSalesSummary() {
     }
 }
 
+// Category Chart
+let categoryChartInstance = null;
+
+async function loadCategoryReport() {
+    const sortBy = document.getElementById("categorySort").value;
+
+    try {
+        const data = await fetchReport(
+            `/reports/best-sellers/categories?sort_by=${encodeURIComponent(sortBy)}`
+        );
+
+        // Support the endpoint's categories array.
+        const categories = data.categories ?? [];
+
+        const labels = categories.map(item => item.category);
+        const values = categories.map(category => {
+            if (sortBy === "revenue") {
+                return Number(category.total_revenue ?? 0);
+            }
+
+            if (sortBy === "profit") {
+                return Number(category.gross_profit ?? 0);
+            }
+
+            return Number(category.copies_sold ?? 0);
+        });
+
+        const canvas = document.getElementById("categoryChart");
+
+        if (categoryChartInstance) {
+            categoryChartInstance.destroy();
+        }
+
+        categoryChartInstance = new Chart(canvas, {
+            type: "bar",
+
+            data: {
+                labels,
+                datasets: [{
+                    label: sortBy === "revenue"
+                        ? "Revenue (₦)"
+                        : sortBy === "profit"
+                            ? "Gross Profit (₦)"
+                            : "Copies Sold",
+                    data: values,
+                    backgroundColor: "#2563eb",
+                    borderRadius: 5
+                }]
+            },
+
+            options: {
+                indexAxis: "y",
+                responsive: true,
+                maintainAspectRatio: false,
+
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+
+                    tooltip: {
+                        callbacks: {
+                            label: context => {
+                                if (sortBy === "revenue") {
+                                    return `Revenue: ${formatCurrency(context.parsed.x)}`;
+                                }
+
+                                if (sortBy === "profit") {
+                                    return `Gross Profit: ${formatCurrency(context.parsed.x)}`;
+                                }
+
+                                return `Copies sold: ${context.parsed.x.toLocaleString("en-NG")}`;
+                            }
+                        }
+                    }
+                },
+
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        ticks: {
+                            callback: value =>
+                                sortBy === "revenue" || sortBy === "profit"
+                                    ? `₦${Number(value).toLocaleString("en-NG")}`
+                                    : Number(value).toLocaleString("en-NG")
+                        }
+                    }
+                }
+            }
+        });
+
+    } catch (error) {
+        console.error("Failed to load category report:", error);
+
+        document.getElementById("reportError").textContent =
+            "Unable to load the best-selling categories report.";
+    }
+}
+
+document.getElementById("categorySort").addEventListener(
+    "change",
+    loadCategoryReport
+);
+
+// Best Selling Books Chart
+let bookChartInstance = null;
+
+async function loadBestSellingBooks() {
+    const startDate = document.getElementById("startDate").value;
+    const endDate = document.getElementById("endDate").value;
+    const sortBy = document.getElementById("bookSort").value;
+    const limitInput = document.getElementById("bookLimit");
+    const limit = Number(limitInput.value);
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        document.getElementById("bookReportMessage").textContent =
+            "Enter a whole number between 1 and 100.";
+        return;
+    }
+
+    const params = new URLSearchParams({
+        sort_by: sortBy,
+        limit: String(limit)
+    });
+
+    if (startDate) {
+        params.set("start_date", startDate);
+    }
+
+    if (endDate) {
+        params.set("end_date", endDate);
+    }
+
+    const message = document.getElementById("bookReportMessage");
+    message.textContent = "";
+
+    try {
+        const data = await fetchReport(
+            `/reports/best-sellers/books?${params.toString()}`
+        );
+
+        const books = data.books ?? [];
+
+        if (bookChartInstance) {
+            bookChartInstance.destroy();
+            bookChartInstance = null;
+        }
+
+        if (books.length === 0) {
+            message.textContent = "No sales found for the selected filters.";
+            return;
+        }
+
+        const labels = books.map(book => book.title);
+        const values = books.map(book => {
+            if (sortBy === "revenue") {
+                return Number(book.total_revenue ?? 0);
+            }
+
+            if (sortBy === "profit") {
+                return Number(book.gross_profit ?? 0);
+            }
+
+            return Number(book.copies_sold ?? 0);
+        });
+
+        bookChartInstance = new Chart(
+            document.getElementById("bookChart"),
+            {
+                type: "bar",
+
+                data: {
+                    labels,
+                    datasets: [{
+                        label: sortBy === "revenue"
+                            ? "Revenue (₦)"
+                            : sortBy === "profit"
+                                ? "Gross Profit (₦)"
+                                : "Copies Sold",
+                        data: values,
+                        backgroundColor: "#7c3aed",
+                        borderRadius: 5
+                    }]
+                },
+
+                options: {
+                    indexAxis: "y",
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+
+                        tooltip: {
+                            callbacks: {
+                                label: context => {
+                                    const book = books[context.dataIndex];
+                                    const category = book.category || "Uncategorized";
+
+                                    let valueLabel;
+
+                                    if (sortBy === "revenue") {
+                                        valueLabel = 
+                                            `Revenue: ${formatCurrency(context.parsed.x)}`;
+                                    } else if (sortBy === "profit") {
+                                        valueLabel = 
+                                            `Gross Profit: ${formatCurrency(context.parsed.x)}`;
+                                    } else {
+                                        valueLabel = 
+                                            `Copies sold: ${Number(context.parsed.x).toLocaleString("en-NG")}`;
+                                    }
+
+                                    return [
+                                        `Category: ${category}`,
+                                        valueLabel
+                                    ];
+                                }
+                            }
+                        }
+                    },
+
+                    scales: {
+                        x: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: value => {
+                                    if (sortBy === "revenue" || sortBy === "profit") {
+                                        return `₦${Number(value).toLocaleString("en-NG")}`;
+                                    }
+
+                                    return Number(value).toLocaleString("en-NG");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        );
+
+    } catch (error) {
+        console.error("Failed to load best-selling books:", error);
+        message.textContent = "Unable to load the best-selling books report.";
+    }
+}
+
+document.getElementById("applyFilters").addEventListener(
+    "click",
+    loadBestSellingBooks
+);
+document.getElementById("clearFilters").addEventListener("click", () => {
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    document.getElementById("bookLimit").value = "10";
+
+
+    loadBestSellingBooks();
+});
+document.getElementById("bookSort").addEventListener(
+    "change", 
+    loadBestSellingBooks
+);
+
 // Start loading the summary
 loadSalesSummary();
+loadCategoryReport();
+loadBestSellingBooks();

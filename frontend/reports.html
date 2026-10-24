@@ -72,11 +72,7 @@
                     <h2>Daily Sales Performance</h2>
 
                     <div class="chart-container">
-                        <canvas id="revenueChart"></canvas>
-                    </div>
-
-                    <div class="chart-container">
-                        <canvas id="profitChart"></canvas>
+                        <canvas id="salesPerformanceChart"></canvas>
                     </div>
                 </section>
 
@@ -89,6 +85,7 @@
                     <select id="categorySort">
                         <option value="quantity">Copies sold</option>
                         <option value="revenue">Revenue</option>
+                        <option value="profit">Gross Profit</option>
                     </select>
 
                     <div class="chart-container">
@@ -100,16 +97,7 @@
                 <section class="report-section">
                     <h2>Best-Selling Books</h2>
 
-                    <div class="report-filters">
-                        <div>
-                            <label for="bookCategory">Category</label>
-                            <input
-                                type="text"
-                                id="bookCategory"
-                                placeholder="Enter category"
-                            >
-                        </div>
-
+                    <div class="report-filters">                        
                         <div>
                             <label for="startDate">Start date</label>
                             <input type="date" id="startDate">
@@ -125,11 +113,28 @@
                             <select id="bookSort">
                                 <option value="quantity">Copies sold</option>
                                 <option value="revenue">Revenue</option>
+                                <option value="profit">Gross Profit</option>
                             </select>
+                        </div>
+
+                        <div>
+                            <label for="bookLimit">Number of books</label>
+                            <input
+                                type="number"
+                                id="bookLimit"
+                                min="1"
+                                max="100"
+                                step="1"
+                                value="10"
+                            >
                         </div>
 
                         <button id="applyFilters" type="button">
                             Apply Filters
+                        </button>
+
+                        <button id="clearFilters" type="button" class="btn-secondary">
+                            Clear Filters
                         </button>
                     </div>
 
