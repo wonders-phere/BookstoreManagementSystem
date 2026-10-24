@@ -176,7 +176,8 @@ void dailyStockCheck()
             if (mysql_query(
                     connection,
                     "SELECT title, quantity FROM books "
-                    "WHERE quantity <= minimum_stock") == 0)
+                    "WHERE quantity <= minimum_stock "
+                    "AND is_deleted = FALSE") == 0)
             {
                 MYSQL_RES* stock_result = mysql_store_result(connection);
 
@@ -2304,8 +2305,7 @@ int main()
     });
 
     // Low-stock check -- finds books currently at/below minimum stock.
-    CROW_ROUTE(app, "/stock-check")
-    ([](const crow::request& req)
+    CROW_ROUTE(app, "/stock-check")([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -2329,13 +2329,14 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
-        if (role != "admin" && role != "storekeeper")
+        if (role != "admin" && role != "storekeeper" && role != "cashier")
         {
             return crow::response(403, "Access denied");
         }
         if (mysql_query(connection,
-            "SELECT book_id, title, quantity, minimum_stock "
-            "FROM books WHERE quantity <= minimum_stock") != 0)
+            "SELECT COUNT(*) FROM books "
+            "WHERE quantity <= minimum_stock "
+            "AND is_deleted = FALSE") != 0)
         {
             return crow::response(500, "Failed to check stock");
         }
@@ -2347,25 +2348,15 @@ int main()
             return crow::response(500, "Failed to retrieve stock data");
         }
 
-        crow::json::wvalue low_stock_books;
-
-        int index = 0;
-
-        MYSQL_ROW row;
-
-        while ((row = mysql_fetch_row(result)) != nullptr)
-        {
-            low_stock_books[index]["book_id"] = std::stoi(row[0]);
-            low_stock_books[index]["title"] = row[1];
-            low_stock_books[index]["quantity"] = std::stoi(row[2]);
-            low_stock_books[index]["minimum_stock"] = std::stoi(row[3]);
-
-            index++;
-        }
+        MYSQL_ROW row = mysql_fetch_row(result);
+        int low_stock_count = row ? std::stoi(row[0]) : 0;
 
         mysql_free_result(result);
 
-        return crow::response(low_stock_books);
+        crow::json::wvalue response;
+        response["low_stock_count"] = low_stock_count;
+
+        return crow::response(response);
     });
 
     // Generate a current stock report
@@ -2398,7 +2389,9 @@ int main()
             return crow::response(403, "Access denied");
         }
         if (mysql_query(connection,
-            "SELECT title, quantity FROM books WHERE quantity <= minimum_stock") != 0)
+            "SELECT title, quantity FROM books "
+            "WHERE quantity <= minimum_stock "
+            "AND is_deleted = FALSE") != 0)
         {
             return crow::response(500, "Failed to generate stock report");
         }
@@ -2495,6 +2488,775 @@ int main()
         mysql_free_result(result);
 
         return crow::response(reports);
+    });
+
+    // Sales Summary Report
+    CROW_ROUTE(app, "/reports/sales-summary").methods(crow::HTTPMethod::GET)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        // Read optional date filters.
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
+
+        std::string start_date = start_date_param ? start_date_param : "";
+
+        std::string end_date = end_date_param ? end_date_param : "";
+
+        auto is_valid_date = [](const std::string& date) -> bool
+        {
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+                max_day = 29;
+
+                return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
+        }
+
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
+        {
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
+        }
+
+        std::string date_filter;
+
+        if (!start_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
+        }
+
+        if (!end_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
+        }
+
+        // Summarize only items belonging to books that are not trashed.
+        std::string summary_query =
+            "SELECT "
+            "COUNT(DISTINCT t.transaction_id), "
+            "COALESCE(SUM(ti.quantity), 0), "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+            "COALESCE(SUM("
+            "CASE WHEN ti.cost_price IS NOT NULL "
+            "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+            "ELSE 0 END), 0), "
+            "COALESCE(SUM("
+            "CASE WHEN ti.cost_price IS NULL "
+            "THEN ti.quantity ELSE 0 END), 0) "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE" +
+            date_filter;
+
+        if (mysql_query(connection, summary_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to generate sales summary");
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve sales summary");
+        }
+
+        MYSQL_ROW row = mysql_fetch_row(result);
+
+        crow::json::wvalue report;
+
+        report["transaction_count"] = row && row[0] ? std::stoi(row[0]) : 0;
+
+        report["copies_sold"] = row && row[1] ? std::stoi(row[1]) : 0;
+
+        report["total_revenue"] = row && row[2] ? std::stod(row[2]) : 0.0;
+
+        report["gross_profit"] = row && row[3] ? std::stod(row[3]) : 0.0;
+
+        report["copies_with_unknown_cost"] = row && row[4] ? std::stoi(row[4]) : 0;
+
+        mysql_free_result(result);
+
+        // Return daily revenue and gross profit for charting.
+        std::string daily_query =
+            "SELECT "
+            "DATE(t.transaction_date), "
+            "COUNT(DISTINCT t.transaction_id), "
+            "COALESCE(SUM(ti.quantity), 0), "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+            "COALESCE(SUM("
+            "CASE WHEN ti.cost_price IS NOT NULL "
+            "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+            "ELSE 0 END), 0), "
+            "COALESCE(SUM("
+            "CASE WHEN ti.cost_price IS NULL "
+            "THEN ti.quantity ELSE 0 END), 0) "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE" +
+            date_filter +
+            " GROUP BY DATE(t.transaction_date) "
+            "ORDER BY DATE(t.transaction_date) ASC";
+
+        if (mysql_query(connection, daily_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to generate daily sales data");
+        }
+
+        result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve daily sales data");
+        }
+
+        crow::json::wvalue daily_sales;
+        int index = 0;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            daily_sales[index]["date"] = row[0] ? row[0] : "";
+            daily_sales[index]["transaction_count"] =
+                row[1] ? std::stod(row[1]) : 0;
+            daily_sales[index]["copies_sold"] =
+                row[2] ? std::stod(row[2]) : 0;
+            daily_sales[index]["revenue"] =
+                row[3] ? std::stod(row[3]) : 0.0;
+            daily_sales[index]["gross_profit"] =
+                row[4] ? std::stod(row[4]) : 0.0;
+            daily_sales[index]["copies_with_unknown_cost"] =
+                row[5] ? std::stoi(row[5]) : 0;
+
+            ++index;
+        }
+
+        mysql_free_result(result);
+
+        report["daily_sales"] = std::move(daily_sales);
+
+        return crow::response(report);
+    });
+
+    // Best selling books by Category
+    CROW_ROUTE(app, "/reports/best-sellers/categories").methods(crow::HTTPMethod::GET)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        // Read optional filters.
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
+        char* sort_param = req.url_params.get("sort_by");
+
+        std::string start_date = start_date_param ? start_date_param : "";
+
+        std::string end_date = end_date_param ? end_date_param : "";
+
+        std::string sort_by = sort_param ? sort_param : "quantity";
+
+        // Validate dates, including actual calendar days.
+        auto is_valid_date = [](const std::string& date) -> bool
+        {
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+            {
+                max_day = 29;
+            }
+
+            return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
+        }
+
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
+        {
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
+        }
+
+        // Accept only supported sorting options.
+        if (sort_by != "quantity" &&
+            sort_by != "revenue" &&
+            sort_by != "profit")
+        {
+            return crow::response(
+                400,
+                "sort_by must be quantity, revenue, or profit"
+            );
+        }
+
+        // Construct the date filter.
+        std::string date_filter;
+
+        if (!start_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
+        }
+
+        if (!end_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
+        }
+
+        // Group missing or blank categories together.
+        const std::string category_expression =
+            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized')";
+
+        std::string order_by;
+
+        if (sort_by == "revenue")
+        {
+            order_by =
+                "SUM(ti.quantity * ti.unit_price) DESC, " +
+                category_expression + " ASC";
+        }
+        else if (sort_by == "profit")
+        {
+            order_by =
+                "SUM(CASE "
+                "WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END) DESC, " +
+                category_expression + " ASC";
+        }
+        else
+        {
+            order_by =
+                "SUM(ti.quantity) DESC, " +
+                category_expression + " ASC";
+        }
+
+        std::string query =
+            "SELECT " + category_expression + ", "
+            "COALESCE(SUM(ti.quantity), 0), "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END"
+            "), 0), "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NULL "
+                "THEN ti.quantity ELSE 0 END"
+            "), 0) "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE" +
+            date_filter +
+            " GROUP BY " + category_expression +
+            " ORDER BY " + order_by;
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            std::cerr << "Category sales report SQL error: "
+              << mysql_error(connection) << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to generate category sales report"
+            );
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve category sales report"
+            );
+        }
+
+        crow::json::wvalue report;
+        crow::json::wvalue categories;
+
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            categories[index]["category"] =
+                row[0] ? row[0] : "Uncategorized";
+
+            categories[index]["copies_sold"] =
+                row[1] ? std::stoi(row[1]) : 0;
+
+            categories[index]["total_revenue"] =
+                row[2] ? std::stod(row[2]) : 0.0;
+
+            categories[index]["gross_profit"] =
+                row[3] ? std::stod(row[3]) : 0.0;
+
+            categories[index]["copies_with_unknown_cost"] =
+                row[4] ? std::stoi(row[4]) : 0;
+
+            ++index;
+        }
+
+        mysql_free_result(result);
+
+        report["sort_by"] = sort_by;
+        report["categories"] = std::move(categories);
+
+        return crow::response(report);
+    });
+
+    // Best Selling books by Books
+    CROW_ROUTE(app, "/reports/best-sellers/books").methods(crow::HTTPMethod::GET)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        // Read query parameters.
+        char* category_param = req.url_params.get("category");
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
+        char* sort_param = req.url_params.get("sort_by");
+        char* limit_param = req.url_params.get("limit");
+
+        std::string category = category_param ? category_param : "";
+        std::string start_date = start_date_param ? start_date_param : "";
+        std::string end_date = end_date_param ? end_date_param : "";
+        std::string sort_by = sort_param ? sort_param : "quantity";
+        int limit = 10;
+
+        if (limit_param != nullptr)
+        {
+            try
+            {
+                std::size_t pos = 0;
+                int parsed_limit = std::stoi(limit_param, &pos);
+
+                if (pos != std::string(limit_param).size() ||
+                    parsed_limit < 1 ||
+                    parsed_limit > 100)
+                {
+                    return crow::response(
+                        400,
+                        "limit must be an integer between 1 and 100"
+                    );
+                }
+
+                limit = parsed_limit;
+            }
+            catch (const std::exception&)
+            {
+                return crow::response(
+                    400,
+                    "limit must be an integer between 1 and 100"
+                );
+            }
+        }
+
+        if (sort_by != "quantity" &&
+            sort_by != "revenue" &&
+            sort_by != "profit")
+        {
+            return crow::response(
+            400,
+            "sort_by must be quantity, revenue or profit"
+            );
+        }
+
+        // Validate dates.
+        auto is_valid_date = [](const std::string& date) -> bool
+        {
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+            {
+                max_day = 29;
+            }
+
+            return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
+        }
+
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
+        {
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
+        }
+
+        // Build the date filter.
+        std::string date_filter;
+
+        if (!start_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
+        }
+
+        if (!end_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
+        }
+
+        // Escape the category using the active MySQL connection.
+        std::string escaped_category(category.size() * 2 + 1, '\0');
+
+        unsigned long escaped_length = mysql_real_escape_string(
+            connection,
+            escaped_category.data(),
+            category.c_str(),
+            static_cast<unsigned long>(category.length())
+        );
+
+        escaped_category.resize(escaped_length);
+
+        // Choose the sort expression.
+        std::string order_by;
+
+        if (sort_by == "revenue")
+        {
+            order_by = "total_revenue DESC, ti.book_id ASC";
+        }
+
+        else if (sort_by == "profit")
+        {
+            order_by = "gross_profit DESC, ti.book_id ASC";
+        }
+
+        else
+        {
+            order_by = "copies_sold DESC, ti.book_id ASC";
+        }
+
+        // Build the SQL query.
+        std::string query =
+            "SELECT "
+            "ti.book_id, "
+            "COALESCE(b.title, 'Unknown book'), "
+            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized') AS category, "
+            "COALESCE(SUM(ti.quantity), 0) AS copies_sold, "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0) AS total_revenue, "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END"
+            "), 0) AS gross_profit, "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NULL "
+                "THEN ti.quantity ELSE 0 END"
+            "), 0) AS copies_with_unknown_cost "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE " +
+            (category.empty()
+                ? std::string("")
+                : "AND COALESCE(NULLIF(TRIM(b.category), ''), "
+                "'Uncategorized') = '" + escaped_category + "' ") +
+            date_filter +
+            " GROUP BY ti.book_id, b.title "
+            " ORDER BY " + order_by +
+            " LIMIT " + std::to_string(limit);
+
+        // Execute the query.
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            std::cerr << "Best-selling books SQL error: "
+                    << mysql_error(connection) << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to generate best-selling books report"
+            );
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve best-selling books report"
+            );
+        }
+
+        crow::json::wvalue report;
+        crow::json::wvalue::list books;
+
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            crow::json::wvalue book;
+
+            book["book_id"] = row[0] ? std::stoi(row[0]) : 0;
+            book["title"] = row[1] ? row[1] : "Unknown book";
+            book["category"] = row[2] ? row[2] : "Uncategorized";
+            book["copies_sold"] = row[3] ? std::stoi(row[3]) : 0;
+            book["total_revenue"] = row[4] ? std::stod(row[4]) : 0.0;
+            book["gross_profit"] = row[5] ? std::stod(row[5]) : 0.0;
+            book["copies_with_unknown_cost"] = row[6] ? std::stoi(row[6]) : 0;
+
+            books.push_back(std::move(book));
+        }
+
+        mysql_free_result(result);
+
+        report["category"] = category;
+        report["sort_by"] = sort_by;
+        report["books"] = std::move(books);
+
+        return crow::response(report);
     });
 
     // Sales / Transactions
