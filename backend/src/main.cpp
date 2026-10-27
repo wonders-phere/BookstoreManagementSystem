@@ -277,52 +277,155 @@ std::string generateSessionToken()
 }
 
 // Token validation
-bool authenticateSession(
-    MYSQL* connection,
-    const std::string& token,
-    int& user_id,
-    std::string& role)
+    bool authenticateSession(
+        MYSQL* connection,
+        const std::string& token,
+        int& user_id,
+        std::string& role)
     {
-    if (token.empty())
-    {
-        return false;
+        if (token.empty())
+        {
+            return false;
+        }
+
+        const char* query =
+            "SELECT users.user_id, users.role "
+            "FROM sessions "
+            "JOIN users ON sessions.user_id = users.user_id "
+            "WHERE sessions.token = ? "
+            "AND users.is_active = TRUE "
+            "AND sessions.expires_at > NOW()";
+
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return false;
+        }
+
+        if (mysql_stmt_prepare(
+                statement, query,
+                static_cast<unsigned long>(strlen(query))) != 0)
+        {
+            mysql_stmt_close(statement);
+            return false;
+        }
+
+        MYSQL_BIND input_bind[1]{};
+        unsigned long token_length =
+            static_cast<unsigned long>(token.length());
+
+        input_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        input_bind[0].buffer = const_cast<char*>(token.data());
+        input_bind[0].buffer_length = token_length;
+        input_bind[0].length = &token_length;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+            mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return false;
+        }
+
+        MYSQL_BIND output_bind[2]{};
+
+        int retrieved_user_id = 0;
+        char retrieved_role[32]{};
+        unsigned long role_length = 0;
+
+        output_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        output_bind[0].buffer = &retrieved_user_id;
+
+        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[1].buffer = retrieved_role;
+        output_bind[1].buffer_length = sizeof(retrieved_role) - 1;
+        output_bind[1].length = &role_length;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return false;
+        }
+
+        int fetch_result = mysql_stmt_fetch(statement);
+
+        if (fetch_result != 0)
+        {
+            mysql_stmt_close(statement);
+            return false;
+        }
+
+        if (role_length >= sizeof(retrieved_role))
+        {
+            mysql_stmt_close(statement);
+            return false;
+        }
+
+        retrieved_role[role_length] = '\0';
+
+        user_id = retrieved_user_id;
+        role = retrieved_role;
+
+        mysql_stmt_close(statement);
+        return true;
     }
 
-    std::string query =
-        "SELECT users.user_id, users.role "
-        "FROM sessions "
-        "JOIN users ON sessions.user_id = users.user_id "
-        "WHERE sessions.token = '" +
-        token +
-        "' AND sessions.expires_at > NOW()";
+// Checks if users must change password
+bool mustChangePassword(MYSQL* connection, int user_id)
+{
+    const char* query =
+        "SELECT must_change_password FROM users WHERE user_id = ?";
 
-    if (mysql_query(connection, query.c_str()) != 0)
+    MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+    if (statement == nullptr)
     {
-        return false;
+        return true;
     }
 
-    MYSQL_RES* result = mysql_store_result(connection);
-
-    if (result == nullptr)
+    if (mysql_stmt_prepare(
+            statement, query,
+            static_cast<unsigned long>(strlen(query))) != 0)
     {
-        return false;
+        mysql_stmt_close(statement);
+        return true;
     }
 
-    MYSQL_ROW row = mysql_fetch_row(result);
+    MYSQL_BIND input_bind[1]{};
+    input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+    input_bind[0].buffer = &user_id;
 
-    if (row == nullptr)
+    if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+        mysql_stmt_execute(statement) != 0)
     {
-        mysql_free_result(result);
-        return false;
+        mysql_stmt_close(statement);
+        return true;
     }
 
-    user_id = std::stoi(row[0]);
-    role = row[1];
+    signed char change_required = 1;
 
-    mysql_free_result(result);
+    MYSQL_BIND output_bind[1]{};
+    output_bind[0].buffer_type = MYSQL_TYPE_TINY;
+    output_bind[0].buffer = &change_required;
+    output_bind[0].is_unsigned = 0;
 
-    return true;
+    if (mysql_stmt_bind_result(statement, output_bind) != 0)
+    {
+        mysql_stmt_close(statement);
+        return true;
     }
+
+    int fetch_result = mysql_stmt_fetch(statement);
+
+    mysql_stmt_close(statement);
+
+    if (fetch_result != 0)
+    {
+        return true;
+    }
+
+    return change_required != 0;
+}
 
 // Role checker
 bool hasRole(
@@ -581,6 +684,7 @@ int main()
         return "Bookstore Management System Backend is running.";
     });
 
+    // Trash Endpoint
     CROW_ROUTE(app, "/trash")([](const crow::request& req)
     {
         DatabaseConnection db;
@@ -604,6 +708,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" && role != "storekeeper")
@@ -669,6 +778,7 @@ int main()
         return crow::response(deleted_books);
     });
 
+    // Trash Restore
     CROW_ROUTE(app, "/books/<int>/restore").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req, int book_id)
     {
@@ -703,6 +813,11 @@ int main()
                 401,
                 "Invalid or expired session"
             );
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" &&
@@ -834,6 +949,11 @@ int main()
                 401,
                 "Invalid or expired session"
             );
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin")
@@ -999,6 +1119,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin" &&
             role != "cashier" &&
             role != "storekeeper")
@@ -1081,6 +1206,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" &&
@@ -1363,6 +1493,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" &&
@@ -1946,6 +2081,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin" &&
             role != "storekeeper")
         {
@@ -2034,6 +2174,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
        if (role != "admin" &&
@@ -2210,6 +2355,11 @@ int main()
         return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
@@ -2272,6 +2422,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
@@ -2329,6 +2484,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin" && role != "storekeeper" && role != "cashier")
         {
             return crow::response(403, "Access denied");
@@ -2382,6 +2542,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" && role != "storekeeper")
@@ -2450,6 +2615,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin" && role != "storekeeper")
         {
             return crow::response(403, "Access denied");
@@ -2515,6 +2685,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin")
@@ -2751,6 +2926,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin")
@@ -2999,6 +3179,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin")
@@ -3281,19 +3466,24 @@ int main()
             );
         }
 
-        int authenticated_user_id;
+        int user_id;
         std::string role;
 
         if (!authenticateSession(
                 connection,
                 token,
-                authenticated_user_id,
+                user_id,
                 role))
         {
             return crow::response(
                 401,
                 "Invalid or expired session"
             );
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" && role != "cashier")
@@ -3573,7 +3763,7 @@ int main()
 
         transaction_parameters[0].buffer_type = MYSQL_TYPE_LONG;
 
-        transaction_parameters[0].buffer = &authenticated_user_id;
+        transaction_parameters[0].buffer = &user_id;
 
         transaction_parameters[1].buffer_type = MYSQL_TYPE_DOUBLE;
 
@@ -4031,7 +4221,7 @@ int main()
 
         if (!logSaleActivity(
             connection,
-            authenticated_user_id,
+            user_id,
             transaction_id,
             sale_description))
         {
@@ -4085,6 +4275,11 @@ int main()
         if (!authenticateSession(connection, token, user_id, role))
         {
             return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin" &&
@@ -4162,6 +4357,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin" &&
             role != "cashier" &&
             role != "storekeeper")
@@ -4227,8 +4427,9 @@ int main()
         }
 
         const char* query =
-            "SELECT user_id, full_name, password_hash, role "
-            "FROM users WHERE username = ?";
+            "SELECT user_id, full_name, password_hash, role, "
+            "must_change_password "
+            "FROM users WHERE username = ? AND is_active = TRUE";
 
         if (mysql_stmt_prepare(statement, query, strlen(query)) != 0)
         {
@@ -4254,16 +4455,18 @@ int main()
             return crow::response(500, "Failed to execute login query");
         }
 
-        MYSQL_BIND output_bind[4]{};
+        MYSQL_BIND output_bind[5]{};
 
         int user_id;
         char full_name[101];
         char password_hash[256];
         char role[20];
+        signed char must_change_password;
 
         unsigned long full_name_length;
         unsigned long password_hash_length;
         unsigned long role_length;
+        my_bool must_change_password_is_null = 0;
 
         output_bind[0].buffer_type = MYSQL_TYPE_LONG;
         output_bind[0].buffer = &user_id;
@@ -4282,6 +4485,11 @@ int main()
         output_bind[3].buffer = role;
         output_bind[3].buffer_length = sizeof(role);
         output_bind[3].length = &role_length;
+
+        output_bind[4].buffer_type = MYSQL_TYPE_TINY;
+        output_bind[4].buffer = &must_change_password;
+        output_bind[4].is_unsigned = 0;
+        output_bind[4].is_null = &must_change_password_is_null;
 
         if (mysql_stmt_bind_result(statement, output_bind) != 0)
         {
@@ -4303,6 +4511,15 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
+        // Validate returned string lengths before accessing the buffers.
+        if (full_name_length >= sizeof(full_name) ||
+            password_hash_length >= sizeof(password_hash) ||
+            role_length >= sizeof(role))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Invalid user data received");
+        }
+
         full_name[full_name_length] = '\0';
         password_hash[password_hash_length] = '\0';
         role[role_length] = '\0';
@@ -4319,16 +4536,51 @@ int main()
 
         // Generate token
         std::string session_token = generateSessionToken();
-        std::string session_query =
-        "INSERT INTO sessions (user_id, token, expires_at) "
-        "VALUES (" +
-        std::to_string(user_id) + ", '" +
-        session_token + "', DATE_ADD(NOW(), INTERVAL 1 DAY))";
 
-        if (mysql_query(connection, session_query.c_str()) != 0)
+        const char* session_query =
+            "INSERT INTO sessions (user_id, token, expires_at) "
+            "VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))";
+
+        MYSQL_STMT* session_stmt = mysql_stmt_init(connection);
+
+        if (session_stmt == nullptr)
         {
+            return crow::response(500, "Failed to initialize session statement");
+        }
+
+        if (mysql_stmt_prepare(
+            session_stmt,
+            session_query,
+            static_cast<unsigned long>(strlen(session_query))) != 0)
+        {
+            mysql_stmt_close(session_stmt);
+            return crow::response(500, "Failed to prepare session query");
+        }
+
+        MYSQL_BIND session_bind[2]{};
+
+        session_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        session_bind[0].buffer = &user_id;
+
+        session_bind[1].buffer_type = MYSQL_TYPE_STRING;
+        session_bind[1].buffer = session_token.data();
+        session_bind[1].buffer_length =
+            static_cast<unsigned long>(session_token.length());
+
+        if (mysql_stmt_bind_param(session_stmt, session_bind) != 0)
+        {
+            mysql_stmt_close(session_stmt);
+            return crow::response(500, "Failed to bind session parameters");
+        }
+
+        if (mysql_stmt_execute(session_stmt) != 0)
+        {
+            mysql_stmt_close(session_stmt);
             return crow::response(500, "Failed to create session");
         }
+
+            mysql_stmt_close(session_stmt);
+
         crow::json::wvalue response;
 
         response["message"] = "Login successful";
@@ -4337,12 +4589,13 @@ int main()
         response["username"] = username;
         response["role"] = std::string(role);
         response["token"] = session_token;
+        response["must_change_password"] = (must_change_password != 0);
 
         return crow::response(200, response);
     });
 
-    // User Creation by admin
-     CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::POST)
+    // Change password
+    CROW_ROUTE(app, "/change-password").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req)
     {
         DatabaseConnection db;
@@ -4368,6 +4621,194 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        auto body = crow::json::load(req.body);
+
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
+
+        if (!body.has("current_password") ||
+            !body.has("new_password") ||
+            !body.has("confirm_password"))
+        {
+            return crow::response(400, "All password fields are required");
+        }
+
+        std::string current_password = body["current_password"].s();
+        std::string new_password = body["new_password"].s();
+        std::string confirm_password = body["confirm_password"].s();
+
+        if (current_password.empty() ||
+            new_password.empty() ||
+            confirm_password.empty())
+        {
+            return crow::response(400, "All password fields are required");
+        }
+
+        if (new_password != confirm_password)
+        {
+            return crow::response(400, "New passwords do not match");
+        }
+
+        if (new_password.length() < 8)
+        {
+            return crow::response(400, "Password must be at least 8 characters");
+        }
+
+        if (current_password == new_password)
+        {
+            return crow::response(400, "New password must differ from current password");
+        }
+
+        // Retrieve the current password hash for this user.
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize database statement");
+        }
+
+        const char* select_query =
+            "SELECT password_hash FROM users WHERE user_id = ?";
+
+        if (mysql_stmt_prepare(statement, select_query, strlen(select_query)) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare password query");
+        }
+
+        MYSQL_BIND input_bind[1]{};
+        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        input_bind[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+            mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve password");
+        }
+
+        char stored_hash[256]{};
+        unsigned long hash_length = 0;
+
+        MYSQL_BIND output_bind[1]{};
+        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[0].buffer = stored_hash;
+        output_bind[0].buffer_length = sizeof(stored_hash) - 1;
+        output_bind[0].length = &hash_length;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to bind password result");
+        }
+
+        int fetch_result = mysql_stmt_fetch(statement);
+
+        if (fetch_result != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to read password");
+        }
+
+        if (hash_length >= sizeof(stored_hash))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Stored password hash is too long");
+        }
+
+        stored_hash[hash_length] = '\0';
+        mysql_stmt_close(statement);
+
+        if (!verifyPassword(current_password, std::string(stored_hash)))
+        {
+            return crow::response(401, "Current password is incorrect");
+        }
+
+        std::string new_password_hash = hashPassword(new_password);
+
+        if (new_password_hash.empty())
+        {
+            return crow::response(500, "Failed to hash new password");
+        }
+
+        // Update the password and clear the forced-change flag.
+        MYSQL_STMT* update_statement = mysql_stmt_init(connection);
+
+        if (update_statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize update statement");
+        }
+
+        const char* update_query =
+            "UPDATE users SET password_hash = ?, must_change_password = FALSE "
+            "WHERE user_id = ?";
+
+        if (mysql_stmt_prepare(update_statement, update_query, strlen(update_query)) != 0)
+        {
+            mysql_stmt_close(update_statement);
+            return crow::response(500, "Failed to prepare password update");
+        }
+
+        unsigned long new_hash_length =
+            static_cast<unsigned long>(new_password_hash.length());
+
+        MYSQL_BIND update_bind[2]{};
+
+        update_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        update_bind[0].buffer = new_password_hash.data();
+        update_bind[0].buffer_length = new_hash_length;
+        update_bind[0].length = &new_hash_length;
+
+        update_bind[1].buffer_type = MYSQL_TYPE_LONG;
+        update_bind[1].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(update_statement, update_bind) != 0 ||
+            mysql_stmt_execute(update_statement) != 0)
+        {
+            mysql_stmt_close(update_statement);
+            return crow::response(500, "Failed to update password");
+        }   
+
+        mysql_stmt_close(update_statement);
+
+        return crow::response(200, "Password changed successfully");
+    });
+
+
+    // User Creation by admin
+    CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
@@ -4380,17 +4821,34 @@ int main()
             return crow::response(400, "Invalid JSON");
         }
 
+        if (!body.has("full_name") ||
+            !body.has("username") ||
+            !body.has("role") ||
+            !body.has("phone_number") ||
+            body["full_name"].t() != crow::json::type::String ||
+            body["username"].t() != crow::json::type::String ||
+            body["role"].t() != crow::json::type::String ||
+            body["phone_number"].t() != crow::json::type::String)
+        {
+            return crow::response(400, "All fields are required as strings");
+        }
+
         std::string full_name = body["full_name"].s();
         std::string username = body["username"].s();
-        std::string password = body["password"].s();
         std::string new_role = body["role"].s();
+        std::string phone_number = body["phone_number"].s();
 
         if (full_name.empty() ||
             username.empty() ||
-            password.empty() ||
-            new_role.empty())
+            new_role.empty() ||
+            phone_number.empty())
         {
             return crow::response(400, "All fields are required");
+        }
+
+        if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
+        {
+            return crow::response(400, "Username cannot contain spaces.");
         }
 
         if (new_role != "admin" &&
@@ -4400,6 +4858,10 @@ int main()
             return crow::response(400, "Invalid role");
         }
 
+        // Generate the initial password.
+        std::string password = username + "123!";
+
+        // Store only the password hash.
         std::string password_hash = hashPassword(password);
 
         if (password_hash.empty())
@@ -4407,21 +4869,84 @@ int main()
             return crow::response(500, "Failed to hash password");
         }
 
-        std::string query =
+        const char* query =
             "INSERT INTO users "
-            "(full_name, username, password_hash, role) "
-            "VALUES ('" + full_name + "', '" +
-            username + "', '" +
-            password_hash + "', '" +
-            new_role + "')";
+            "(full_name, username, password_hash, role, phone_number, "
+            "must_change_password) "
+            "VALUES (?, ?, ?, ?, ?, TRUE)";
 
-        if (mysql_query(connection, query.c_str()) != 0)
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
         {
+            return crow::response(500, "Failed to initialize database statement");
+        }
+
+        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(
+                500,
+                "Failed to prepare user creation"
+            );
+        }
+
+        std::string values[] = {
+            full_name,
+            username,
+            password_hash,
+            new_role,
+            phone_number
+        };
+
+        MYSQL_BIND bind[5] = {};
+        unsigned long lengths[5];
+
+        for (int i = 0; i < 5; i++)
+        {
+            lengths[i] = static_cast<unsigned long>(values[i].length());
+
+            bind[i].buffer_type = MYSQL_TYPE_STRING;
+            bind[i].buffer = values[i].data();
+            bind[i].buffer_length = lengths[i];
+            bind[i].length = &lengths[i];
+        }
+
+        if (mysql_stmt_bind_param(stmt, bind) != 0)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(
+                500, 
+                "Failed to bind user data"
+            );
+        }
+
+        if (mysql_stmt_execute(stmt) != 0)
+        {
+            unsigned int error_code = mysql_stmt_errno(stmt);
+
+            mysql_stmt_close(stmt);
+
+            if (error_code == 1062)
+            {
+                return crow::response(
+                    409,
+                    "Username already exists"
+                );
+            }
+
             return crow::response(500, "Failed to create user");
         }
 
-        return crow::response(201, "User created successfully");
+        mysql_stmt_close(stmt);
+
+        return crow::response(
+            201,
+            "User created successfully. "
+            "Initial password: username followed by 123!"
+        );
     });
+
 
     // Get user list (By admin)
     CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::GET)
@@ -4450,13 +4975,19 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
         }
 
-        if (mysql_query( connection,
-            "SELECT user_id, full_name, username, role FROM users") != 0)
+        if (mysql_query(connection,
+            "SELECT user_id, full_name, username, role, "
+            "phone_number, created_at, is_active FROM users" ))
         {
             return crow::response(500, "Failed to retrieve users");
         }
@@ -4477,9 +5008,12 @@ int main()
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
             users[index]["user_id"] = std::stoi(row[0]);
-            users[index]["full_name"] = row[1];
-            users[index]["username"] = row[2];
-            users[index]["role"] = row[3];
+            users[index]["full_name"] = row[1] ? row[1] : "";
+            users[index]["username"] = row[2] ? row[2] : "";
+            users[index]["role"] = row[3] ? row[3] : "";
+            users[index]["phone_number"] = row[4] ? row[4] : "";
+            users[index]["created_at"] = row[5] ? row[5] : "";
+            users[index]["is_active"] = (std::stoi(row[6]) != 0);
 
             index++;
         }
@@ -4489,7 +5023,7 @@ int main()
         return crow::response(users);
     });
 
-    // Lets the admin update the user's name, username, role, and optionally password
+    // Lets the admin update the user's name, username, role
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::PUT)
     ([](const crow::request& req, int target_user_id)
     {
@@ -4516,9 +5050,19 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
+        }
+
+        if (target_user_id <= 0)
+        {
+            return crow::response(400, "Invalid user ID");
         }
 
         auto body = crow::json::load(req.body);
@@ -4528,15 +5072,33 @@ int main()
             return crow::response(400, "Invalid JSON");
         }
 
+        if (!body.has("full_name") ||
+            !body.has("username") ||
+            !body.has("role") ||
+            !body.has("phone_number") ||
+            body["full_name"].t() != crow::json::type::String ||
+            body["username"].t() != crow::json::type::String ||
+            body["role"].t() != crow::json::type::String ||
+            body["phone_number"].t() != crow::json::type::String)
+        {
+            return crow::response(
+                400, "Full name, username, role and phone number are required");
+        }
+
         std::string full_name = body["full_name"].s();
         std::string username = body["username"].s();
         std::string new_role = body["role"].s();
+        std::string phone_number = body["phone_number"].s();
 
-        if (full_name.empty() ||
-            username.empty() ||
-            new_role.empty())
+        if (full_name.empty() || username.empty() ||
+            new_role.empty() || phone_number.empty())
         {
-            return crow::response(400, "Full name, username and role are required");
+            return crow::response(400, "User fields cannot be empty");
+        }
+
+        if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
+        {
+            return crow::response(400, "Username cannot contain spaces.");
         }
 
         if (new_role != "admin" &&
@@ -4546,49 +5108,329 @@ int main()
             return crow::response(400, "Invalid role");
         }
 
-        std::string query =
-            "UPDATE users SET "
-            "full_name = '" + full_name + "', "
-            "username = '" + username + "', "
-            "role = '" + new_role + "'";
+        const char* query =
+            "UPDATE users SET full_name = ?, username = ?, "
+            "role = ?, phone_number = ? WHERE user_id = ?";
 
-        if (body.has("password"))
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
         {
-            std::string password = body["password"].s();
-
-            if (!password.empty())
-            {   
-                std::string password_hash = hashPassword(password);
-
-                if (password_hash.empty())
-                {
-                    return crow::response(500, "Failed to hash password");
-                }
-
-                query += ", password_hash = '" + password_hash + "'";
-            }
+            return crow::response(500, "Failed to initialize database statement");
         }
 
-        query +=
-            " WHERE user_id = " +
-            std::to_string(target_user_id);
-
-        if (mysql_query(connection, query.c_str()) != 0)
+        if (mysql_stmt_prepare(
+            statement, query,
+            static_cast<unsigned long>(strlen(query))) != 0)
         {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare user update");
+        }
+
+        unsigned long full_name_length =
+            static_cast<unsigned long>(full_name.length());
+        unsigned long username_length =
+            static_cast<unsigned long>(username.length());
+        unsigned long role_length =
+            static_cast<unsigned long>(new_role.length());
+        unsigned long phone_length =
+            static_cast<unsigned long>(phone_number.length());
+
+        MYSQL_BIND params[5]{};
+
+        params[0].buffer_type = MYSQL_TYPE_STRING;
+        params[0].buffer = full_name.data();
+        params[0].buffer_length = full_name_length;
+        params[0].length = &full_name_length;
+
+        params[1].buffer_type = MYSQL_TYPE_STRING;
+        params[1].buffer = username.data();
+        params[1].buffer_length = username_length;
+        params[1].length = &username_length;
+
+        params[2].buffer_type = MYSQL_TYPE_STRING;
+        params[2].buffer = new_role.data();
+        params[2].buffer_length = role_length;
+        params[2].length = &role_length;
+
+        params[3].buffer_type = MYSQL_TYPE_STRING;
+        params[3].buffer = phone_number.data();
+        params[3].buffer_length = phone_length;
+        params[3].length = &phone_length;
+
+        params[4].buffer_type = MYSQL_TYPE_LONG;
+        params[4].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(statement, params) != 0 ||
+            mysql_stmt_execute(statement) != 0)
+        {
+            unsigned int error_code = mysql_stmt_errno(statement);
+
             std::cerr << "MySQL error: "
-                      << mysql_error(connection)
-                      << std::endl;
+                  << mysql_stmt_error(statement)
+                  << std::endl;
+
+            mysql_stmt_close(statement);
+
+            if (error_code == 1062)
+            {
+                return crow::response(409, "Username already exists");
+            }
 
             return crow::response(500, "Failed to update user");
         }
 
-        if (mysql_affected_rows(connection) == 0)
+        my_ulonglong affected_rows = mysql_stmt_affected_rows(statement);
+        mysql_stmt_close(statement);
+
+        if (affected_rows == static_cast<my_ulonglong>(-1))
         {
-            return crow::response(404, "User not found");
+            return crow::response(500, "Failed to determine update result");
+        }
+
+        // Zero affected rows can mean the user already has these values.
+        // Check whether the target user exists before returning 404.
+        if (affected_rows == 0)
+        {
+            const char* check_query =
+                "SELECT user_id FROM users WHERE user_id = ?";
+
+            MYSQL_STMT* check_stmt = mysql_stmt_init(connection);
+
+            if (check_stmt == nullptr)
+            {
+                return crow::response(500, "Failed to verify user");
+            }
+
+            if (mysql_stmt_prepare(
+                check_stmt, check_query,
+                static_cast<unsigned long>(strlen(check_query))) != 0)
+            {
+                mysql_stmt_close(check_stmt);
+                return crow::response(500, "Failed to verify user");
+            }
+
+            MYSQL_BIND check_input[1]{};
+            check_input[0].buffer_type = MYSQL_TYPE_LONG;
+            check_input[0].buffer = &target_user_id;
+
+            if (mysql_stmt_bind_param(check_stmt, check_input) != 0 ||
+                mysql_stmt_execute(check_stmt) != 0)
+            {
+                mysql_stmt_close(check_stmt);
+                return crow::response(500, "Failed to verify user");
+            }
+
+            int found_user_id = 0;
+
+            MYSQL_BIND check_output[1]{};
+            check_output[0].buffer_type = MYSQL_TYPE_LONG;
+            check_output[0].buffer = &found_user_id;
+
+            if (mysql_stmt_bind_result(check_stmt, check_output) != 0)
+            {
+                mysql_stmt_close(check_stmt);
+                return crow::response(500, "Failed to verify user");
+            }
+
+            int fetch_result = mysql_stmt_fetch(check_stmt);
+            mysql_stmt_close(check_stmt);
+
+            if (fetch_result != 0)
+            {
+                return crow::response(404, "User not found");
+            }
         }
 
         return crow::response(200, "User updated successfully");
     });
+
+
+    // Password reset for users by admin
+    CROW_ROUTE(app, "/users/<int>/reset-password").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req, int target_user_id)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int admin_user_id = 0;
+        std::string role;
+
+        if (!authenticateSession(connection, token, admin_user_id, role))
+        {
+            return crow::response(401, "Unauthorized");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Admin access required");
+        }
+
+        if (mustChangePassword(connection, admin_user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (target_user_id <= 0)
+        {
+            return crow::response(400, "Invalid user ID");
+        }
+
+        // Get the target user's username.
+        const char* select_query =
+            "SELECT username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
+
+        if (select_stmt == nullptr)
+        {
+            return crow::response(500, "Database statement initialization failed");
+        }
+
+        if (mysql_stmt_prepare(
+            select_stmt, select_query,
+            static_cast<unsigned long>(strlen(select_query))) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Database query preparation failed");
+        }
+
+        MYSQL_BIND select_input[1]{};
+        select_input[0].buffer_type = MYSQL_TYPE_LONG;
+        select_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(select_stmt, select_input) != 0 ||
+            mysql_stmt_execute(select_stmt) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Failed to retrieve user");
+        }
+
+        char username_buffer[51]{};
+        unsigned long username_length = 0;
+
+        MYSQL_BIND select_output[1]{};
+        select_output[0].buffer_type = MYSQL_TYPE_STRING;
+        select_output[0].buffer = username_buffer;
+        select_output[0].buffer_length = sizeof(username_buffer) - 1;
+        select_output[0].length = &username_length;
+
+        if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Failed to read user");
+        }
+
+        int fetch_result = mysql_stmt_fetch(select_stmt);
+        mysql_stmt_close(select_stmt);
+
+        if (fetch_result != 0)
+        {
+            return crow::response(404, "User not found");
+        }
+
+        username_buffer[username_length] = '\0';
+        std::string username = username_buffer;
+
+        // Generate and hash the initial password.
+        std::string initial_password = username + "123!";
+        std::string password_hash = hashPassword(initial_password);
+
+        // Update the password and require a change on next login.
+        const char* update_query =
+            "UPDATE users SET password_hash = ?, "
+            "must_change_password = TRUE WHERE user_id = ?";
+
+        MYSQL_STMT* update_stmt = mysql_stmt_init(connection);
+
+        if (update_stmt == nullptr)
+        {
+            return crow::response(500, "Database statement initialization failed");
+        }
+
+        if (mysql_stmt_prepare(
+            update_stmt, update_query,
+            static_cast<unsigned long>(strlen(update_query))) != 0)
+        {
+            mysql_stmt_close(update_stmt);
+            return crow::response(500, "Database query preparation failed");
+        }
+
+        unsigned long hash_length =
+            static_cast<unsigned long>(password_hash.length());
+
+        MYSQL_BIND update_input[2]{};
+
+        update_input[0].buffer_type = MYSQL_TYPE_STRING;
+        update_input[0].buffer = password_hash.data();
+        update_input[0].buffer_length = hash_length;
+        update_input[0].length = &hash_length;
+
+        update_input[1].buffer_type = MYSQL_TYPE_LONG;
+        update_input[1].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(update_stmt, update_input) != 0 ||
+            mysql_stmt_execute(update_stmt) != 0)
+        {
+            mysql_stmt_close(update_stmt);
+            return crow::response(500, "Failed to reset password");
+        }
+
+        mysql_stmt_close(update_stmt);
+
+        // Invalidate all existing sessions for this user.
+        const char* delete_query =
+            "DELETE FROM sessions WHERE user_id = ?";
+
+        MYSQL_STMT* delete_stmt = mysql_stmt_init(connection);
+
+        if (delete_stmt == nullptr)
+        {
+            return crow::response(500, "Password reset, but session invalidation failed");
+        }
+
+        if (mysql_stmt_prepare(
+            delete_stmt, delete_query,
+            static_cast<unsigned long>(strlen(delete_query))) != 0)
+        {
+            mysql_stmt_close(delete_stmt);
+            return crow::response(500, "Password reset, but session invalidation failed");
+        }
+
+        MYSQL_BIND delete_input[1]{};
+        delete_input[0].buffer_type = MYSQL_TYPE_LONG;
+        delete_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(delete_stmt, delete_input) != 0 ||
+            mysql_stmt_execute(delete_stmt) != 0)
+        {
+            mysql_stmt_close(delete_stmt);
+            return crow::response(500, "Password reset, but session invalidation failed");
+        }
+
+        mysql_stmt_close(delete_stmt);
+
+        crow::json::wvalue response;
+        response["message"] = "Password reset successfully";
+        response["must_change_password"] = true;
+        response["sessions_revoked"] = true;
+        response["action_required"] = "login_again";
+
+        return crow::response(200, response);
+    });
+
 
     // Delete users
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::Delete)
@@ -4617,9 +5459,19 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
         if (role != "admin")
         {
             return crow::response(403, "Access denied");
+        }
+
+        if (target_user_id <= 0)
+        {
+            return crow::response(400, "Invalid user ID");
         }
 
         if (target_user_id == user_id)
@@ -4627,26 +5479,290 @@ int main()
             return crow::response(400, "You cannot delete your own account");
         }
 
-        std::string query =
-            "DELETE FROM users WHERE user_id = " +
-            std::to_string(target_user_id);
+        if (mysql_query(connection, "START TRANSACTION") != 0)
+        {
+            return crow::response(500, "Failed to start deletion transaction");
+        }
 
-        if (mysql_query(connection, query.c_str()) != 0)
+        // Retrieve the target user's role and lock their row.
+        const char* select_query =
+            "SELECT role FROM users WHERE user_id = ? FOR UPDATE";
+
+        MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
+
+        if (select_stmt == nullptr)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Database statement initialization failed");
+        }
+
+        if (mysql_stmt_prepare(
+            select_stmt, select_query,
+            static_cast<unsigned long>(strlen(select_query))) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare user lookup");
+        }
+
+        MYSQL_BIND select_input[1]{};
+        select_input[0].buffer_type = MYSQL_TYPE_LONG;
+        select_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(select_stmt, select_input) != 0 ||
+            mysql_stmt_execute(select_stmt) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to retrieve user");
+        }
+
+        char target_role_buffer[32]{};
+        unsigned long target_role_length = 0;
+
+        MYSQL_BIND select_output[1]{};
+        select_output[0].buffer_type = MYSQL_TYPE_STRING;
+        select_output[0].buffer = target_role_buffer;
+        select_output[0].buffer_length = sizeof(target_role_buffer) - 1;
+        select_output[0].length = &target_role_length;
+
+        if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to read user role");
+        }
+
+        int fetch_result = mysql_stmt_fetch(select_stmt);
+        mysql_stmt_close(select_stmt);
+
+        if (fetch_result != 0)
+        {
+            mysql_query(connection, "ROLLBACK");
+
+            if (fetch_result == MYSQL_NO_DATA)
+            {
+                return crow::response(404, "User not found");
+            }
+
+            return crow::response(500, "Failed to retrieve user role");
+        }
+
+        target_role_buffer[target_role_length] = '\0';
+        std::string target_role = target_role_buffer;
+
+        // Prevent deletion of the last administrator.
+        if (target_role == "admin")
+        {
+            if (mysql_query(
+                    connection,
+                    "SELECT COUNT(*) FROM users "
+                    "WHERE role = 'admin'AND is_active = TRUE") != 0)
+            {
+                mysql_query(connection, "ROLLBACK");
+                return crow::response(500, "Failed to check administrator count");
+            }
+
+            MYSQL_RES* count_result = mysql_store_result(connection);
+
+            if (count_result == nullptr)
+            {
+                mysql_query(connection, "ROLLBACK");
+                return crow::response(500, "Failed to retrieve administrator count");
+            }
+
+            MYSQL_ROW count_row = mysql_fetch_row(count_result);
+            int admin_count = count_row ? std::stoi(count_row[0]) : 0;
+
+            mysql_free_result(count_result);
+
+            if (admin_count <= 1)
+            {
+                mysql_query(connection, "ROLLBACK");
+                return crow::response(
+                    409, "Cannot delete the last administrator");
+            }
+        }
+
+        // Revoke all sessions belonging to the target user.
+        const char* delete_sessions_query =
+            "DELETE FROM sessions WHERE user_id = ?";
+
+        MYSQL_STMT* sessions_stmt = mysql_stmt_init(connection);
+
+        if (sessions_stmt == nullptr)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to initialize session deletion");
+        }
+
+        if (mysql_stmt_prepare(
+            sessions_stmt,
+            delete_sessions_query,
+            static_cast<unsigned long>(strlen(delete_sessions_query))) != 0)
+        {
+            mysql_stmt_close(sessions_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare session deletion");
+        }
+
+        MYSQL_BIND sessions_input[1]{};
+        sessions_input[0].buffer_type = MYSQL_TYPE_LONG;
+        sessions_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(sessions_stmt, sessions_input) != 0 ||
+            mysql_stmt_execute(sessions_stmt) != 0)
+        {
+            mysql_stmt_close(sessions_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to revoke user sessions");
+        }
+
+        mysql_stmt_close(sessions_stmt);
+
+        // Deactivate the user instead of permanently deleting the record.
+        const char* deactivate_user_query =
+            "UPDATE users SET is_active = FALSE WHERE user_id = ?";
+
+        MYSQL_STMT* user_stmt = mysql_stmt_init(connection);
+
+        if (user_stmt == nullptr)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to initialize user deactivation");
+        }
+
+        if (mysql_stmt_prepare(
+            user_stmt,
+            deactivate_user_query,
+            static_cast<unsigned long>(strlen(deactivate_user_query))) != 0)
+        {
+            mysql_stmt_close(user_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare user deactivation");
+        }
+
+        MYSQL_BIND user_input[1]{};
+        user_input[0].buffer_type = MYSQL_TYPE_LONG;
+        user_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(user_stmt, user_input) != 0 ||
+        mysql_stmt_execute(user_stmt) != 0)
         {
             std::cerr << "MySQL error: "
-                      << mysql_error(connection)
-                      << std::endl;
+                    << mysql_stmt_error(user_stmt)
+                    << std::endl;
 
-            return crow::response(500, "Failed to delete user");
+            mysql_stmt_close(user_stmt);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to deactivate user");
         }
 
-        if (mysql_affected_rows(connection) == 0)
+        mysql_stmt_close(user_stmt);
+
+        if (mysql_query(connection, "COMMIT") != 0)
         {
-            return crow::response(404, "User not found");
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to complete user deactivation");
         }
 
-        return crow::response(200, "User deleted successfully");
+        return crow::response(200, "User deactivated successfully");
     });
+
+    // Activate a user
+    CROW_ROUTE(app, "/users/<int>/activate").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req, int target_user_id)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        if (target_user_id <= 0)
+        {
+            return crow::response(400, "Invalid user ID");
+        }
+
+        const char* query =
+            "UPDATE users SET is_active = TRUE "
+            "WHERE user_id = ? AND is_active = FALSE";
+
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize activation statement");
+        }
+
+        if (mysql_stmt_prepare(
+            statement,
+            query,
+            static_cast<unsigned long>(strlen(query))) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare activation query");
+        }
+
+        MYSQL_BIND input_bind[1]{};
+
+        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        input_bind[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to bind user ID");
+        }
+
+        if (mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to activate user");
+        }
+
+        my_ulonglong affected_rows = mysql_stmt_affected_rows(statement);
+
+        mysql_stmt_close(statement);
+
+        if (affected_rows == 0)
+        {
+            return crow::response(
+                404,
+                "User not found or account is already active"
+            );
+        }
+
+        return crow::response(200, "User activated successfully");
+    });
+
 
     // Activity logs
     CROW_ROUTE(app, "/activity-logs").methods(crow::HTTPMethod::Get)
@@ -4683,6 +5799,11 @@ int main()
                 401,
                 "Invalid or expired session"
             );
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
         }
 
         if (role != "admin")
