@@ -37,10 +37,19 @@ loginForm.addEventListener("submit", async function (event) {
             localStorage.setItem("fullName", data.full_name);
             localStorage.setItem("userId", data.user_id);
 
+            localStorage.setItem(
+                "mustChangePassword",
+                String(data.must_change_password)
+            );
+
            loginMessage.textContent = "Login successful.";
             console.log("Logged in as:", data.role);
-            // Redirects user to their dashboards
-            window.location.href = "dashboard.html";
+            // Redirects user to their dashboards or change password page
+            if (data.must_change_password === true) {
+                window.location.href = "change_password.html";
+            } else {
+                window.location.href = "dashboard.html";
+            }
 
 
         }
