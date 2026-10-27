@@ -850,6 +850,104 @@ body {
 
 
 /* Reports page */
+
+/* Stock Status Report */
+#stockReportSection .table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 18px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+#stockReportSection table {
+    width: 100%;
+    min-width: 580px;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+#stockReportSection thead {
+    background: #f8fafc;
+}
+
+#stockReportSection th {
+    padding: 15px 18px;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+#stockReportSection td {
+    padding: 15px 18px;
+    color: #334155;
+    font-size: 14px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+#stockReportSection tbody tr:last-child td {
+    border-bottom: none;
+}
+
+#stockReportSection tbody tr:hover {
+    background: #f8fafc;
+}
+
+#stockReportSection th:nth-child(2),
+#stockReportSection th:nth-child(3),
+#stockReportSection td:nth-child(2),
+#stockReportSection td:nth-child(3) {
+    text-align: center;
+}
+
+#stockReportSection td:first-child {
+    font-weight: 500;
+    color: #0f172a;
+}
+
+#stockReportSection .stock-status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#stockReportSection .stock-status.low {
+    color: #92400e;
+    background: #fef3c7;
+}
+
+#stockReportSection .stock-status.out {
+    color: #991b1b;
+    background: #fee2e2;
+}
+
+#stockReportSection #stockReportMessage {
+    margin: 8px 0 0;
+    color: #64748b;
+    font-size: 14px;
+}
+
+#stockReportSection #stockReportMessage:empty {
+    display: none;
+}
+
+#stockReportSection,
+#stockReportSection h2,
+#stockReportSection table,
+#stockReportSection th,
+#stockReportSection td {
+    font-family: inherit;
+}
+
+/*Admin only reports */
 #adminReports {
     max-width: 1400px;
     margin: 0 auto;

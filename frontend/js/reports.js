@@ -10,8 +10,18 @@ if (!sessionToken) {
     window.location.href = "index.html";
 }
 
-if (role !== "admin") {
+if (role !== "admin" && role !== "storekeeper") {
     window.location.href = "dashboard.html";
+}
+
+const isAdmin = role === "admin";
+
+if (!isAdmin) {
+    document.getElementById("adminReports").querySelectorAll(
+        ".report-section:not(#stockReportSection)"
+    ).forEach(section => section.hidden = true);
+
+    document.querySelector(".page-header h1").textContent = "Stock Status Report";
 }
 
 // Display welcome message
@@ -44,6 +54,63 @@ async function fetchReport(endpoint) {
 
     return response.json();
 }
+
+async function loadStockReport() {
+    const tbody = document.getElementById("stockReportTableBody");
+    const message = document.getElementById("stockReportMessage");
+
+    try {
+        const data = await fetchReport("/stock-report");
+        const books = data.books ?? [];
+
+        tbody.replaceChildren();
+
+        if (books.length === 0) {
+            message.textContent = "All books are adequately stocked.";
+            return;
+        }
+
+        message.textContent = `${books.length} book(s) need restocking.`;
+
+        books.forEach(book => {
+        const row = document.createElement("tr");
+
+        const titleCell = document.createElement("td");
+        titleCell.textContent = book.title ?? "Untitled";
+        row.appendChild(titleCell);
+
+        [book.quantity, book.minimum_stock].forEach(value => {
+            const cell = document.createElement("td");
+            cell.textContent = Number(value ?? 0).toLocaleString("en-NG");
+            row.appendChild(cell);
+        });
+
+        const statusCell = document.createElement("td");
+        const badge = document.createElement("span");
+
+        const isOutOfStock = book.status === "Out of stock";
+        badge.className = `stock-status ${isOutOfStock ? "out" : "low"}`;
+        badge.textContent = book.status ?? "Unknown";
+
+        statusCell.appendChild(badge);
+        row.appendChild(statusCell);
+
+        tbody.appendChild(row);
+    });
+
+    } catch (error) {
+        console.error("Failed to load stock report:", error);
+        tbody.replaceChildren();
+
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 4;
+        cell.textContent = "Unable to load the stock report.";
+        row.appendChild(cell);
+        tbody.appendChild(row);
+    }
+}
+
 
 // Format amounts as Nigerian Naira
 function formatCurrency(amount) {
@@ -458,6 +525,10 @@ document.getElementById("bookSort").addEventListener(
 );
 
 // Start loading the summary
-loadSalesSummary();
-loadCategoryReport();
-loadBestSellingBooks();
+loadStockReport();
+
+if (isAdmin) {
+    loadSalesSummary();
+    loadCategoryReport();
+    loadBestSellingBooks();
+}
