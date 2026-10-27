@@ -1142,3 +1142,447 @@ body {
 #clearFilters:active {
     background-color: #e5e5e5;
 }
+
+/*User Management Page*/
+/* ==============================
+   USERS MANAGEMENT PAGE
+================================ */
+
+.users-content {
+    padding: 25px 0;
+}
+
+.users-section {
+    background: #ffffff;
+    padding: 25px;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+    overflow: hidden;
+}
+
+.users-section h2 {
+    margin: 0;
+    color: #222;
+    font-size: 22px;
+}
+
+.users-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    flex-wrap: wrap;
+    margin: 20px 0;
+}
+
+.users-toolbar button,
+.users-table button {
+    border: none;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+#showAddUserButton {
+    background: #222;
+    color: #fff;
+}
+
+#showAddUserButton:hover {
+    background: #444;
+}
+
+#refreshUsersButton {
+    background: #e9edf2;
+    color: #222;
+}
+
+#refreshUsersButton:hover {
+    background: #dce2e9;
+}
+
+#userSearch {
+    width: 100%;
+    max-width: 350px;
+    padding: 11px 13px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 14px;
+    outline: none;
+}
+
+#userSearch:focus {
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+/* Users table */
+
+.users-table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.users-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    white-space: nowrap;
+}
+
+.users-table thead {
+    background: #f1f4f8;
+}
+
+.users-table th,
+.users-table td {
+    padding: 14px 12px;
+    text-align: left;
+    border-bottom: 1px solid #e5e9ef;
+    font-size: 14px;
+}
+
+.users-table th {
+    color: #444;
+    font-weight: 600;
+}
+
+.users-table td {
+    color: #333;
+}
+
+.users-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+/* Table action buttons */
+
+.users-table button {
+    margin: 3px;
+    padding: 8px 10px;
+    background: #e9edf2;
+    color: #222;
+}
+
+.users-table button:hover {
+    background: #d6dde6;
+}
+
+.users-table button[data-action="delete"] {
+    background: #fde8e7;
+    color: #b42318;
+}
+
+.users-table button[data-action="delete"]:hover {
+    background: #fbd0cd;
+}
+
+.users-table button[data-action="reset"] {
+    background: #fff2d6;
+    color: #805b00;
+}
+
+.users-table button[data-action="reset"]:hover {
+    background: #ffe5aa;
+}
+
+/* Status and feedback messages */
+
+#usersMessage,
+#userFormMessage,
+#userActionMessage {
+    font-size: 14px;
+    margin: 12px 0;
+    color: #444;
+    overflow-wrap: anywhere;
+}
+
+/* Add/Edit modal form */
+
+#userForm {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+#userForm .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+#userForm label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+#userForm input,
+#userForm select {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 14px;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+#userForm input:focus,
+#userForm select:focus {
+    outline: none;
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+#userForm button:disabled,
+#confirmUserActionButton:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Modal buttons */
+
+.user-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+#saveUserButton,
+#confirmUserActionButton {
+    background: #222;
+    color: #fff;
+}
+
+#saveUserButton:hover,
+#confirmUserActionButton:hover {
+    background: #444;
+}
+
+#cancelUserButton,
+#cancelUserActionButton {
+    background: #e9edf2;
+    color: #222;
+}
+
+#cancelUserButton:hover,
+#cancelUserActionButton:hover {
+    background: #d6dde6;
+}
+
+#userActionDescription {
+    color: #444;
+    line-height: 1.6;
+    margin: 15px 0;
+}
+
+/* Responsive layout */
+
+@media (max-width: 768px) {
+    .users-content {
+        padding: 15px 0;
+    }
+
+    .users-section {
+        padding: 16px;
+    }
+
+    .users-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #userSearch {
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .users-table th,
+    .users-table td {
+        padding: 11px 9px;
+    }
+
+    .modal-content {
+        width: 100%;
+        max-width: 420px;
+        padding: 20px;
+        box-sizing: border-box;
+    }
+}
+
+/* Change password*/
+
+/* Change Password Page */
+
+.change-password-page {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+    box-sizing: border-box;
+    background: #f4f6f8;
+}
+
+.change-password-container {
+    width: 100%;
+    max-width: 460px;
+}
+
+.change-password-card {
+    background: #fff;
+    padding: 32px;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+.change-password-card h1 {
+    margin: 0 0 12px;
+    color: #222;
+    font-size: 26px;
+}
+
+.change-password-card > p {
+    color: #666;
+    line-height: 1.6;
+    margin-bottom: 25px;
+}
+
+.change-password-card .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 18px;
+}
+
+.change-password-card label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+.change-password-card input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+.change-password-card input:focus {
+    outline: none;
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+#changePasswordButton {
+    width: 100%;
+    padding: 13px;
+    background: #222;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#changePasswordButton:hover {
+    background: #444;
+}
+
+#changePasswordButton:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+#changePasswordMessage {
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+    .change-password-card {
+        padding: 24px 20px;
+    }
+
+    .change-password-card h1 {
+        font-size: 23px;
+    }
+}
+
+/* Center align 'actios' in the actions column*/
+.users-table th:last-child,
+.users-table td:last-child {
+    text-align: center;
+}
+
+/*Search bar and drop down button on Users page*/
+.users-toolbar {
+    display: flex;
+    align-items: end;
+    gap: 20px;
+    margin: 20px 0 28px;
+    flex-wrap: wrap;
+}
+
+.users-search {
+    flex: 1;
+    min-width: 240px;
+}
+
+.users-filter {
+    width: 220px;
+    min-width: 190px;
+}
+
+.users-search label,
+.users-filter label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #374151;
+}
+
+.users-search input,
+.users-filter select {
+    box-sizing: border-box;
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background-color: #fff;
+    color: #1f2937;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.users-search input:focus,
+.users-filter select:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+@media (max-width: 600px) {
+    .users-toolbar {
+        align-items: stretch;
+        gap: 14px;
+    }
+
+    .users-search,
+    .users-filter {
+        width: 100%;
+        min-width: 0;
+    }
+}

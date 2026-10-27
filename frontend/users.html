@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>User Management | Bookstore Management System</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <div class="app-container">
+
+        <aside class="sidebar">
+            <h2>Bookstore</h2>
+
+            <nav id="navigation"></nav>
+
+            <button id="logoutButton" type="button">
+                Logout
+            </button>
+        </aside>
+
+        <div class="main-content">
+
+            <header class="page-header">
+                <div>
+                    <h1>User Management</h1>
+                    <p>Manage bookstore staff accounts and access.</p>
+                </div>
+            </header>
+
+            <main class="users-content">
+
+                <section class="users-section">
+
+                    <div class="users-toolbar">
+                        <div>
+                            <h2>Staff Accounts</h2>
+                            <p>View and manage registered users.</p>
+                        </div>
+
+                        <button id="showAddUserButton" type="button">
+                            + Add User
+                        </button>
+                    </div>
+
+                    <div class="users-toolbar">
+                        <div class="users-search">
+                            <label for="userSearch">Search users</label>
+                            <input
+                                type="text"
+                                id="userSearch"
+                                placeholder="Search by name or username or role "
+                            >
+                        </div>
+
+                        <div class="users-filter">
+                            <label for="userStatusFilter">Filter by status</label>
+                            <select id="userStatusFilter">
+                                <option value="active" selected>Active users</option>
+                                <option value="inactive">Inactive users</option>
+                                <option value="all">All users</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p id="usersMessage" role="status" aria-live="polite"></p>
+
+                    <div class="users-table-container">
+                        <table class="users-table">
+                            <thead>
+                                <tr>
+                                    <th>Full Name</th>
+                                    <th>Username</th>
+                                    <th>Role</th>
+                                    <th>Phone Number</th>
+                                    <th>Date Created</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="usersTableBody"></tbody>
+                        </table>
+                    </div>
+
+                </section>
+
+            </main>
+        </div>
+
+    </div>
+
+    <!-- Add User Modal -->
+    <div id="userModal" class="modal">
+        <form id="userForm" class="modal-content">
+
+            <h2 id="userModalTitle">Add User</h2>
+
+            <div class="form-group">
+                <label for="fullName">Full Name</label>
+                <input
+                    type="text"
+                    id="fullName"
+                    maxlength="100"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input
+                    type="text"
+                    id="username"
+                    maxlength="50"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="userRoleSelect">Role</label>
+                <select id="userRoleSelect" required>
+                    <option value="">Select a role</option>
+                    <option value="admin">Administrator</option>
+                    <option value="cashier">Cashier</option>
+                    <option value="storekeeper">Storekeeper</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="phoneNumber">Phone Number</label>
+                <input
+                    type="tel"
+                    id="phoneNumber"
+                    maxlength="20"
+                    required
+                >
+            </div>
+
+            <p id="userFormMessage" role="alert"></p>
+
+            <div class="user-modal-actions">
+                <button type="submit" id="saveUserButton">
+                    Create User
+                </button>
+
+                <button type="button" id="cancelUserButton">
+                    Cancel
+                </button>
+            </div>
+
+        </form>
+    </div>
+
+    <!-- Confirm Action Modal -->
+    <div id="userActionModal" class="modal">
+        <div class="modal-content">
+
+            <h2 id="userActionTitle">Confirm Action</h2>
+
+            <p id="userActionDescription"></p>
+
+            <p id="userActionMessage" role="alert"></p>
+
+            <div class="user-modal-actions">
+                <button type="button" id="confirmUserActionButton">
+                    Confirm
+                </button>
+
+                <button type="button" id="cancelUserActionButton">
+                    Cancel
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="js/navigation.js"></script>
+    <script src="js/users.js"></script>
+
+</body>
+</html>
