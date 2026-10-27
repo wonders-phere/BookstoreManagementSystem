@@ -2531,6 +2531,7 @@ int main()
 
         MYSQL* connection = db.get();
         std::string token = getSessionToken(req);
+
         if (token.empty())
         {
             return crow::response(401, "Authentication required");
@@ -2553,10 +2554,17 @@ int main()
         {
             return crow::response(403, "Access denied");
         }
-        if (mysql_query(connection,
-            "SELECT title, quantity FROM books "
-            "WHERE quantity <= minimum_stock "
-            "AND is_deleted = FALSE") != 0)
+
+        const char* query =
+            "SELECT book_id, title, quantity, minimum_stock, "
+            "CASE WHEN quantity <= 0 THEN 'Out of stock' "
+            "ELSE 'Low stock' END AS stock_status "
+            "FROM books "
+            "WHERE (quantity <= 0 OR quantity <= minimum_stock) "
+            "AND is_deleted = FALSE "
+            "ORDER BY quantity ASC, title ASC";
+
+        if (mysql_query(connection, query) != 0)
         {
             return crow::response(500, "Failed to generate stock report");
         }
@@ -2569,18 +2577,18 @@ int main()
         }
 
         crow::json::wvalue report;
-
-        report["title"] = "Books almost out of stock";
+        report["title"] = "Stock Status Report";
 
         int index = 0;
-
         MYSQL_ROW row;
 
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
-            report["books"][index]["title"] = row[0];
-            report["books"][index]["quantity"] = std::stoi(row[1]);
-
+            report["books"][index]["book_id"] = std::stoi(row[0]);
+            report["books"][index]["title"] = row[1] ? row[1] : "";
+            report["books"][index]["quantity"] = std::stoi(row[2]);
+            report["books"][index]["minimum_stock"] = std::stoi(row[3]);
+            report["books"][index]["status"] = row[4] ? row[4] : "";
             index++;
         }
 
