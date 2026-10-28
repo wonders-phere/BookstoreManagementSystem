@@ -1684,3 +1684,46 @@ body {
         min-width: 0;
     }
 }
+
+/*Settings page Styling*/
+
+/* Settings page */
+.settings-section {
+    max-width: 700px;
+}
+
+.settings-section > p {
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.setting-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 24px 0;
+    max-width: 320px;
+}
+
+.setting-field label {
+    font-weight: 600;
+}
+
+.setting-field input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font: inherit;
+    box-sizing: border-box;
+}
+
+.setting-field small {
+    color: #64748b;
+    line-height: 1.5;
+}
+
+#settingsMessage {
+    margin-top: 16px;
+    font-size: 14px;
+}
