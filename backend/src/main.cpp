@@ -11,6 +11,7 @@
 #include <crow/middlewares/cors.h>
 #include <cstring>
 #include <iomanip>
+#include <regex>
 
 // One connection per request
 MYSQL* createDatabaseConnection()
@@ -113,10 +114,106 @@ struct PreparedStatement
     }
 };
 
+// checks inventory and saves a report every day
+bool generateDailyStockReport(MYSQL* connection)
+{
+    const char* query =
+        "SELECT title, quantity, minimum_stock "
+        "FROM books "
+        "WHERE quantity <= minimum_stock "
+        "AND is_deleted = FALSE "
+        "ORDER BY quantity ASC, title ASC";
+
+    if (mysql_query(connection, query) != 0)
+    {
+        std::cerr << "Failed to query stock for daily report\n";
+        return false;
+    }
+
+    MYSQL_RES* result = mysql_store_result(connection);
+
+    if (result == nullptr)
+    {
+        std::cerr << "Failed to retrieve stock for daily report\n";
+        return false;
+    }
+
+    std::string report_message;
+
+    int report_index = 1;
+    MYSQL_ROW row;
+
+    while ((row = mysql_fetch_row(result)) != nullptr)
+    {
+        std::string title = row[0] ? row[0] : "Unknown title";
+        int quantity = row[1] ? std::stoi(row[1]) : 0;
+        int minimum_stock = row[2] ? std::stoi(row[2]) : 0;
+
+        std::string status =
+            quantity <= 0 ? "Out of stock" : "Low stock";
+
+        report_message +=
+            std::to_string(report_index) + ". " + title +
+            " | Quantity: " + std::to_string(quantity) +
+            " | Minimum stock: " + std::to_string(minimum_stock) +
+            " | Status: " + status + "\n";
+
+        report_index++;
+    }
+
+    mysql_free_result(result);
+
+    if (report_index == 1)
+    {
+        report_message += "All books are adequately stocked.\n";
+    }
+
+    // Save the report safely using a prepared statement.
+    const char* insert_query =
+        "INSERT INTO daily_stock_reports (report_message) VALUES (?)";
+
+    MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+    if (stmt == nullptr)
+    {
+        std::cerr << "Failed to initialize daily report statement\n";
+        return false;
+    }
+
+    if (mysql_stmt_prepare(
+            stmt, insert_query,
+            static_cast<unsigned long>(strlen(insert_query))) != 0)
+    {
+        std::cerr << "Failed to prepare daily report insertion\n";
+        mysql_stmt_close(stmt);
+        return false;
+    }
+
+    MYSQL_BIND param[1]{};
+    unsigned long message_length =
+        static_cast<unsigned long>(report_message.size());
+
+    param[0].buffer_type = MYSQL_TYPE_STRING;
+    param[0].buffer = report_message.data();
+    param[0].buffer_length = message_length;
+    param[0].length = &message_length;
+
+    if (mysql_stmt_bind_param(stmt, param) != 0 ||
+        mysql_stmt_execute(stmt) != 0)
+    {
+        std::cerr << "Failed to save daily stock report\n";
+        mysql_stmt_close(stmt);
+        return false;
+    }
+
+    mysql_stmt_close(stmt);
+    return true;
+}
+
+// Calls the report function at the configured time and generates the report
 void dailyStockCheck()
 {
     DatabaseConnection db;
-
 
     if (!db.isValid())
     {
@@ -125,108 +222,92 @@ void dailyStockCheck()
     }
 
     MYSQL* connection = db.get();
-    std::string last_checked_date = "";
+    std::string last_checked_date;
 
     while (true)
     {
-        std::this_thread::sleep_for(std::chrono::seconds(30));
+        std::this_thread::sleep_for(std::chrono::minutes(1));
 
-        // Get current local time
+        // Get the current local date and time.
         std::time_t now = std::time(nullptr);
-        std::tm* local_time = std::localtime(&now);
+        std::tm local_tm{};
+
+#ifdef _WIN32
+        if (localtime_s(&local_tm, &now) != 0)
+        {
+            std::cerr << "Failed to obtain local time\n";
+            continue;
+        }
+#else
+        if (localtime_r(&now, &local_tm) == nullptr)
+        {
+            std::cerr << "Failed to obtain local time\n";
+            continue;
+        }
+#endif
 
         char current_time[9];
         char current_date[11];
 
-        std::strftime(current_time, sizeof(current_time), "%H:%M:%S", local_time);
-        std::strftime(current_date, sizeof(current_date), "%Y-%m-%d", local_time);
+        std::strftime(
+            current_time, sizeof(current_time),
+            "%H:%M:%S", &local_tm);
 
-        // Get the configured end-of-day time
-        if (mysql_query(
-                connection,
-                "SELECT setting_value FROM settings "
-                "WHERE setting_name = 'end_of_day_time'") != 0)
+        std::strftime(
+            current_date, sizeof(current_date),
+            "%Y-%m-%d", &local_tm);
+
+        // Read the configured end-of-day time.
+        const char* settings_query =
+            "SELECT setting_value FROM settings "
+            "WHERE setting_name = 'end_of_day_time'";
+
+        if (mysql_query(connection, settings_query) != 0)
         {
+            std::cerr << "Failed to retrieve end-of-day setting\n";
             continue;
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* settings_result = mysql_store_result(connection);
 
-        if (result == nullptr)
+        if (settings_result == nullptr)
         {
+            std::cerr << "Failed to read end-of-day setting\n";
             continue;
         }
 
-        MYSQL_ROW row = mysql_fetch_row(result);
+        MYSQL_ROW settings_row = mysql_fetch_row(settings_result);
 
-        if (row == nullptr)
+        if (settings_row == nullptr || settings_row[0] == nullptr)
         {
-            mysql_free_result(result);
+            std::cerr << "End-of-day setting is missing\n";
+            mysql_free_result(settings_result);
             continue;
         }
 
-        std::string end_of_day_time = row[0];
+        std::string end_of_day_time = settings_row[0];
 
-        mysql_free_result(result);
+        mysql_free_result(settings_result);
 
-        // Run the check once when the configured time is reached
+        // Normalize HH:MM to HH:MM:SS if the database stores HH:MM.
+        if (end_of_day_time.size() == 5)
+        {
+            end_of_day_time += ":00";
+        }
+
+        // Run once per day after the configured time.
         if (std::string(current_time) >= end_of_day_time &&
             last_checked_date != current_date)
         {
-            if (mysql_query(
-                    connection,
-                    "SELECT title, quantity FROM books "
-                    "WHERE quantity <= minimum_stock "
-                    "AND is_deleted = FALSE") == 0)
+            if (generateDailyStockReport(connection))
             {
-                MYSQL_RES* stock_result = mysql_store_result(connection);
-
-                if (stock_result != nullptr)
-                {
-                    std::string report_message = "Books almost out of stock\n";
-
-                    int report_index = 1;
-
-                    MYSQL_ROW stock_row;
-
-                    while ((stock_row = mysql_fetch_row(stock_result)) != nullptr)
-                    {
-                        report_message +=
-                        std::to_string(report_index) + ". " +
-                        std::string(stock_row[0]) + ": " +
-                        std::string(stock_row[1]) + "\n";
-
-                        report_index++;
-                        }
-
-                    mysql_free_result(stock_result);
-
-                    if (report_index > 1)
-                    {
-                        std::string escaped_message = report_message;
-
-                        // Replace single quotes so the SQL string remains valid
-                        size_t position = 0;
-
-                        while ((position = escaped_message.find("'", position)) != std::string::npos)
-                        {
-                        escaped_message.insert(position, "'");
-                        position += 2;
-                        }
-
-                        std::string report_query =
-                            "INSERT INTO daily_stock_reports (report_message) VALUES ('" +
-                            escaped_message + "')";
-
-                        if (mysql_query(connection, report_query.c_str()) != 0)
-                        {
-                            std::cerr << "Failed to save daily stock report\n";
-                        }
-                    }
-                }
+                last_checked_date = current_date;
             }
-
-            last_checked_date = current_date;
+            else
+            {
+                std::cerr
+                    << "Daily report failed; it will be retried\n";
+            }
         }
     }
 }
@@ -2364,33 +2445,87 @@ int main()
         {
             return crow::response(403, "Access denied");
         }
-        if (mysql_query(connection,
-            "SELECT setting_value FROM settings WHERE setting_name = 'end_of_day_time'") != 0)
+
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
         {
-            return crow::response(500, "Failed to retrieve end-of-day time");
+            return crow::response(500, "Failed to prepare database statement");
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
+        const char* query =
+            "SELECT setting_value FROM settings "
+            "WHERE setting_name = 'end_of_day_time'";
 
-        if (result == nullptr)
+        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
         {
-            return crow::response(500, "Failed to retrieve setting");
+            std::cerr << "GET setting prepare failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to prepare setting query");
         }
 
-        MYSQL_ROW row = mysql_fetch_row(result);
+        MYSQL_BIND result_bind[1]{};
+        char time_buffer[16]{};
+        unsigned long time_length = 0;
+        my_bool is_null = 0;
 
-        if (row == nullptr)
+        result_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        result_bind[0].buffer = time_buffer;
+        result_bind[0].buffer_length = sizeof(time_buffer);
+        result_bind[0].length = &time_length;
+        result_bind[0].is_null = &is_null;
+
+        if (mysql_stmt_execute(stmt) != 0)
         {
-            mysql_free_result(result);
+            std::cerr << "GET setting execute failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to execute setting query");
+        }
+        
+        if (mysql_stmt_bind_result(stmt, result_bind) != 0)
+        {
+            std::cerr << "GET setting bind result failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to bind setting result");
+        }
+
+        int fetch_status = mysql_stmt_fetch(stmt);
+
+        if (fetch_status == MYSQL_NO_DATA)
+        {
+            mysql_stmt_close(stmt);
             return crow::response(404, "End-of-day time not found");
         }
 
-        std::string end_of_day_time = row[0];
+        if (fetch_status != 0)
+        {
+            std::cerr << "GET setting fetch failed: "
+              << mysql_stmt_error(stmt)
+              << " (code " << fetch_status << ")\n";
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to fetch setting");
+        }
 
-        mysql_free_result(result);
+        if (is_null)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(404, "End-of-day time is NULL");
+        }
+
+        std::string saved_time(time_buffer, time_length);
+        mysql_stmt_close(stmt);
+
+        // Return HH:MM to match the HTML time input.
+        if (saved_time.size() >= 5)
+        {
+            saved_time = saved_time.substr(0, 5);
+        }
 
         crow::json::wvalue response;
-        response["end_of_day_time"] = end_of_day_time;
+        response["end_of_day_time"] = saved_time;
 
         return crow::response(response);
     });
@@ -2434,26 +2569,62 @@ int main()
 
         auto body = crow::json::load(req.body);
 
-        if (!body)
+        if (!body || !body.has("time") ||
+            body["time"].t() != crow::json::type::String)
         {
-            return crow::response(400, "Invalid JSON");
+            return crow::response(400, "A valid time is required");
         }
 
         std::string time = body["time"].s();
 
-        std::string query =
-            "UPDATE settings SET setting_value = '" +
-            time +
-            "' WHERE setting_name = 'end_of_day_time'";
-
-        if (mysql_query(connection, query.c_str()) != 0)
+        // Require HH:MM format.
+        if (!std::regex_match(time, std::regex(R"(^([01]\d|2[0-3]):[0-5]\d$)")))
         {
+            return crow::response(400, "Time must be in HH:MM format");
+        }
+
+        // Normalize to HH:MM:SS for the scheduler.
+        std::string normalized_time = time + ":00";
+
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
+        {
+            return crow::response(500, "Failed to prepare database statement");
+        }
+
+        const char* query =
+            "UPDATE settings SET setting_value = ? "
+            "WHERE setting_name = 'end_of_day_time'";
+
+        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to prepare settings update");
+        }
+
+        MYSQL_BIND param[1]{};
+        param[0].buffer_type = MYSQL_TYPE_STRING;
+        param[0].buffer = normalized_time.data();
+        param[0].buffer_length =
+            static_cast<unsigned long>(normalized_time.size());
+
+        if (mysql_stmt_bind_param(stmt, param) != 0 ||
+            mysql_stmt_execute(stmt) != 0)
+        {
+            mysql_stmt_close(stmt);
             return crow::response(500, "Failed to update end-of-day time");
         }
 
-        if (mysql_affected_rows(connection) == 0)
+        my_ulonglong affected_rows = mysql_stmt_affected_rows(stmt);
+        mysql_stmt_close(stmt);
+
+        if (affected_rows == 0)
         {
-            return crow::response(404, "End-of-day setting not found");
+            return crow::response(
+                404,
+                "Setting not found or the time is unchanged"
+            );
         }
 
         return crow::response(200, "End-of-day time updated successfully");
