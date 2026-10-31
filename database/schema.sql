@@ -69,20 +69,49 @@ CREATE TABLE transaction_items (
 -- System notifications
 CREATE TABLE notifications (
     notification_id INT AUTO_INCREMENT PRIMARY KEY,
-    book_id INT NOT NULL,
+    book_id INT NULL,
+    report_id INT NULL,
     message VARCHAR(255) NOT NULL,
     is_read BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
-    FOREIGN KEY (book_id) REFERENCES books(book_id)
+    FOREIGN KEY (book_id)
+        REFERENCES books(book_id),
+
+    FOREIGN KEY (report_id)
+        REFERENCES daily_stock_reports(report_id)
+        ON DELETE CASCADE,
+
+    CHECK (
+        (book_id IS NOT NULL AND report_id IS NULL)
+        OR
+        (book_id IS NULL AND report_id IS NOT NULL)
+    )
 );
 
--- Stores consolidated daily low-stock reports generated automatically at the configured end-of-day time.
+-- Stores daily sales reports generated at the configured end-of-day time
 CREATE TABLE daily_stock_reports (
     report_id INT AUTO_INCREMENT PRIMARY KEY,
     report_message TEXT NOT NULL,
     is_read BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    report_date DATE NULL
+);
+
+-- Stores the contents of the daily report
+CREATE TABLE daily_sales_report_items (
+    item_id INT AUTO_INCREMENT PRIMARY KEY,
+    report_id INT NOT NULL,
+    book_id INT NULL,
+    book_title VARCHAR(255) NOT NULL,
+    copies_sold INT NOT NULL,
+    unit_price DECIMAL(12, 2) NOT NULL,
+    revenue DECIMAL(14, 2) NOT NULL,
+
+    CONSTRAINT fk_sales_report
+        FOREIGN KEY (report_id)
+        REFERENCES daily_stock_reports(report_id)
+        ON DELETE CASCADE
 );
 
 -- Session 
