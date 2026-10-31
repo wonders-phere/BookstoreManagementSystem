@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iomanip>
 #include <regex>
+#include <sstream>
 
 // One connection per request
 MYSQL* createDatabaseConnection()
@@ -114,19 +115,38 @@ struct PreparedStatement
     }
 };
 
+struct DailySalesItem
+{
+    int book_id;
+    std::string book_title;
+    int copies_sold;
+    double unit_price;
+    double revenue;
+};
+
 // checks inventory and saves a report every day
-bool generateDailyStockReport(MYSQL* connection)
+bool generateDailySalesReport(MYSQL* connection)
 {
     const char* query =
-        "SELECT title, quantity, minimum_stock "
-        "FROM books "
-        "WHERE quantity <= minimum_stock "
-        "AND is_deleted = FALSE "
-        "ORDER BY quantity ASC, title ASC";
+        "SELECT ti.book_id, "
+        "COALESCE(ti.book_title, b.title) AS title, "
+        "SUM(ti.quantity) AS copies_sold, "
+        "ti.unit_price, "
+        "SUM(ti.quantity * ti.unit_price) AS book_revenue "
+        "FROM transaction_items AS ti "
+        "JOIN transactions AS t "
+        "ON ti.transaction_id = t.transaction_id "
+        "LEFT JOIN books AS b ON ti.book_id = b.book_id "
+        "WHERE t.transaction_date >= CURDATE() "
+        "AND t.transaction_date < CURDATE() + INTERVAL 1 DAY "
+        "GROUP BY ti.book_id, COALESCE(ti.book_title, b.title), "
+        "ti.unit_price "
+        "ORDER BY title ASC, ti.unit_price ASC";
 
     if (mysql_query(connection, query) != 0)
     {
-        std::cerr << "Failed to query stock for daily report\n";
+        std::cerr << "Failed to query today's sales: "
+                  << mysql_error(connection) << '\n';
         return false;
     }
 
@@ -134,79 +154,264 @@ bool generateDailyStockReport(MYSQL* connection)
 
     if (result == nullptr)
     {
-        std::cerr << "Failed to retrieve stock for daily report\n";
+        std::cerr << "Failed to retrieve today's sales: "
+                  << mysql_error(connection) << '\n';
         return false;
     }
 
-    std::string report_message;
-
-    int report_index = 1;
+    std::vector<DailySalesItem> items;
     MYSQL_ROW row;
 
     while ((row = mysql_fetch_row(result)) != nullptr)
     {
-        std::string title = row[0] ? row[0] : "Unknown title";
-        int quantity = row[1] ? std::stoi(row[1]) : 0;
-        int minimum_stock = row[2] ? std::stoi(row[2]) : 0;
+        DailySalesItem item{};
 
-        std::string status =
-            quantity <= 0 ? "Out of stock" : "Low stock";
+        item.book_id = row[0] ? std::stoi(row[0]) : 0;
+        item.book_title = row[1] ? row[1] : "Unknown title";
+        item.copies_sold = row[2] ? std::stoi(row[2]) : 0;
+        item.unit_price = row[3] ? std::stod(row[3]) : 0.0;
+        item.revenue = row[4] ? std::stod(row[4]) : 0.0;
 
-        report_message +=
-            std::to_string(report_index) + ". " + title +
-            " | Quantity: " + std::to_string(quantity) +
-            " | Minimum stock: " + std::to_string(minimum_stock) +
-            " | Status: " + status + "\n";
-
-        report_index++;
+        items.push_back(item);
     }
 
     mysql_free_result(result);
 
-    if (report_index == 1)
+    // Start the transaction before saving the report.
+    if (mysql_query(connection, "START TRANSACTION") != 0)
     {
-        report_message += "All books are adequately stocked.\n";
+        std::cerr << "Failed to start report transaction: "
+                  << mysql_error(connection) << '\n';
+        return false;
     }
 
-    // Save the report safely using a prepared statement.
-    const char* insert_query =
-        "INSERT INTO daily_stock_reports (report_message) VALUES (?)";
-
-    MYSQL_STMT* stmt = mysql_stmt_init(connection);
-
-    if (stmt == nullptr)
+    auto rollback = [&connection]()
     {
-        std::cerr << "Failed to initialize daily report statement\n";
+        mysql_query(connection, "ROLLBACK");
+    };
+
+    // Create the report header.
+    const char* insert_report_query =
+        "INSERT INTO daily_stock_reports "
+        "(report_message, report_date) VALUES (?, CURDATE())";
+
+    MYSQL_STMT* report_stmt = mysql_stmt_init(connection);
+
+    if (report_stmt == nullptr)
+    {
+        rollback();
         return false;
     }
 
     if (mysql_stmt_prepare(
-            stmt, insert_query,
-            static_cast<unsigned long>(strlen(insert_query))) != 0)
+            report_stmt,
+            insert_report_query,
+            static_cast<unsigned long>(strlen(insert_report_query))) != 0)
     {
-        std::cerr << "Failed to prepare daily report insertion\n";
-        mysql_stmt_close(stmt);
+        std::cerr << "Failed to prepare report insertion: "
+                  << mysql_stmt_error(report_stmt) << '\n';
+        mysql_stmt_close(report_stmt);
+        rollback();
         return false;
     }
 
-    MYSQL_BIND param[1]{};
+    std::string report_message = "Daily sales report";
     unsigned long message_length =
         static_cast<unsigned long>(report_message.size());
 
-    param[0].buffer_type = MYSQL_TYPE_STRING;
-    param[0].buffer = report_message.data();
-    param[0].buffer_length = message_length;
-    param[0].length = &message_length;
+    MYSQL_BIND report_param[1]{};
+    report_param[0].buffer_type = MYSQL_TYPE_STRING;
+    report_param[0].buffer = report_message.data();
+    report_param[0].buffer_length = message_length;
+    report_param[0].length = &message_length;
 
-    if (mysql_stmt_bind_param(stmt, param) != 0 ||
-        mysql_stmt_execute(stmt) != 0)
+    if (mysql_stmt_bind_param(report_stmt, report_param) != 0 ||
+        mysql_stmt_execute(report_stmt) != 0)
     {
-        std::cerr << "Failed to save daily stock report\n";
-        mysql_stmt_close(stmt);
+        std::cerr << "Failed to save report: "
+                  << mysql_stmt_error(report_stmt) << '\n';
+        mysql_stmt_close(report_stmt);
+        rollback();
         return false;
     }
 
-    mysql_stmt_close(stmt);
+    my_ulonglong report_id = mysql_stmt_insert_id(report_stmt);
+    mysql_stmt_close(report_stmt);
+
+    // Insert each book's sales figures.
+    const char* insert_item_query =
+        "INSERT INTO daily_sales_report_items "
+        "(report_id, book_id, book_title, copies_sold, unit_price, revenue) "
+        "VALUES (?, ?, ?, ?, ?, ?)";
+
+    MYSQL_STMT* item_stmt = mysql_stmt_init(connection);
+
+    if (item_stmt == nullptr)
+    {
+        rollback();
+        return false;
+    }
+
+    if (mysql_stmt_prepare(
+            item_stmt,
+            insert_item_query,
+            static_cast<unsigned long>(strlen(insert_item_query))) != 0)
+    {
+        std::cerr << "Failed to prepare sales item insertion: "
+                  << mysql_stmt_error(item_stmt) << '\n';
+        mysql_stmt_close(item_stmt);
+        rollback();
+        return false;
+    }
+
+    for (auto& item : items)
+    {
+        MYSQL_BIND params[6]{};
+
+        int book_id = item.book_id;
+        int copies_sold = item.copies_sold;
+        unsigned long title_length =
+            static_cast<unsigned long>(item.book_title.size());
+
+        params[0].buffer_type = MYSQL_TYPE_LONGLONG;
+        params[0].buffer = &report_id;
+        params[0].is_unsigned = true;
+
+        params[1].buffer_type = MYSQL_TYPE_LONG;
+        params[1].buffer = &book_id;
+
+        params[2].buffer_type = MYSQL_TYPE_STRING;
+        params[2].buffer = item.book_title.data();
+        params[2].buffer_length = title_length;
+        params[2].length = &title_length;
+
+        params[3].buffer_type = MYSQL_TYPE_LONG;
+        params[3].buffer = &copies_sold;
+
+        params[4].buffer_type = MYSQL_TYPE_DOUBLE;
+        params[4].buffer = &item.unit_price;
+
+        params[5].buffer_type = MYSQL_TYPE_DOUBLE;
+        params[5].buffer = &item.revenue;
+
+        if (mysql_stmt_bind_param(item_stmt, params) != 0 ||
+            mysql_stmt_execute(item_stmt) != 0)
+        {
+            std::cerr << "Failed to save sales item: "
+                      << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            rollback();
+            return false;
+        }
+    }
+
+    mysql_stmt_close(item_stmt);
+
+    // Create the notification.
+    const char* insert_notification_query =
+        "INSERT INTO notifications (report_id, message) VALUES (?, ?)";
+
+    MYSQL_STMT* notification_stmt = mysql_stmt_init(connection);
+
+    if (notification_stmt == nullptr)
+    {
+        rollback();
+        return false;
+    }
+
+    if (mysql_stmt_prepare(
+            notification_stmt,
+            insert_notification_query,
+            static_cast<unsigned long>(
+                strlen(insert_notification_query))) != 0)
+    {
+        std::cerr << "Failed to prepare notification insertion: "
+                  << mysql_stmt_error(notification_stmt) << '\n';
+        mysql_stmt_close(notification_stmt);
+        rollback();
+        return false;
+    }
+
+    std::string notification_message =
+        "Your daily sales report is ready.";
+
+    unsigned long notification_length =
+        static_cast<unsigned long>(notification_message.size());
+
+    MYSQL_BIND notification_params[2]{};
+
+    notification_params[0].buffer_type = MYSQL_TYPE_LONGLONG;
+    notification_params[0].buffer = &report_id;
+    notification_params[0].is_unsigned = true;
+
+    notification_params[1].buffer_type = MYSQL_TYPE_STRING;
+    notification_params[1].buffer = notification_message.data();
+    notification_params[1].buffer_length = notification_length;
+    notification_params[1].length = &notification_length;
+
+    if (mysql_stmt_bind_param(
+            notification_stmt, notification_params) != 0 ||
+        mysql_stmt_execute(notification_stmt) != 0)
+    {
+        std::cerr << "Failed to save notification: "
+                  << mysql_stmt_error(notification_stmt) << '\n';
+        mysql_stmt_close(notification_stmt);
+        rollback();
+        return false;
+    }
+
+    mysql_stmt_close(notification_stmt);
+
+    // Remove older reports and their linked items/notifications.
+    const char* delete_old_reports_query =
+        "DELETE FROM daily_stock_reports WHERE report_id <> ?";
+
+    MYSQL_STMT* delete_stmt = mysql_stmt_init(connection);
+
+    if (delete_stmt == nullptr)
+    {
+        rollback();
+        return false;
+    }
+
+    if (mysql_stmt_prepare(
+            delete_stmt,
+            delete_old_reports_query,
+            static_cast<unsigned long>(
+                strlen(delete_old_reports_query))) != 0)
+    {
+        std::cerr << "Failed to prepare old-report cleanup: "
+                  << mysql_stmt_error(delete_stmt) << '\n';
+        mysql_stmt_close(delete_stmt);
+        rollback();
+        return false;
+    }
+
+    MYSQL_BIND delete_param[1]{};
+    delete_param[0].buffer_type = MYSQL_TYPE_LONGLONG;
+    delete_param[0].buffer = &report_id;
+    delete_param[0].is_unsigned = true;
+
+    if (mysql_stmt_bind_param(delete_stmt, delete_param) != 0 ||
+        mysql_stmt_execute(delete_stmt) != 0)
+    {
+        std::cerr << "Failed to remove old reports: "
+                  << mysql_stmt_error(delete_stmt) << '\n';
+        mysql_stmt_close(delete_stmt);
+        rollback();
+        return false;
+    }
+
+    mysql_stmt_close(delete_stmt);
+
+    if (mysql_query(connection, "COMMIT") != 0)
+    {
+        std::cerr << "Failed to commit daily sales report: "
+                  << mysql_error(connection) << '\n';
+        rollback();
+        return false;
+    }
+
     return true;
 }
 
@@ -217,11 +422,14 @@ void dailyStockCheck()
 
     if (!db.isValid())
     {
-        std::cerr << "Daily stock checker failed to connect to database\n";
-        return;
+        std::cerr
+            << "Daily sales checker could not connect to database; retrying\n";
+
+            std::this_thread::sleep_for(std::chrono::minutes(1));
     }
 
     MYSQL* connection = db.get();
+
     std::string last_checked_date;
 
     while (true)
@@ -299,14 +507,58 @@ void dailyStockCheck()
         if (std::string(current_time) >= end_of_day_time &&
             last_checked_date != current_date)
         {
-            if (generateDailyStockReport(connection))
+            // Check whether today's report already exists.
+            std::string report_check_query =
+                "SELECT report_id FROM daily_stock_reports "
+                "WHERE DATE(created_at) = '" + std::string(current_date) + "' "
+                "LIMIT 1";
+
+            if (mysql_query(connection, report_check_query.c_str()) != 0)
             {
+                std::cerr
+                    << "Failed to check for today's report: "
+                    << mysql_error(connection) << '\n';
+                continue;
+            }
+
+            MYSQL_RES* report_result = mysql_store_result(connection);
+
+            if (report_result == nullptr)
+            {
+                std::cerr
+                    << "Failed to retrieve report check result: "
+                    << mysql_error(connection) << '\n';
+                continue;
+            }
+
+            MYSQL_ROW report_row = mysql_fetch_row(report_result);
+
+            bool report_exists = (report_row != nullptr);
+
+            mysql_free_result(report_result);
+
+            if (report_exists)
+            {
+                // A report already exists for today.
                 last_checked_date = current_date;
+
+                std::cout
+                    << "Today's sales report already exists. Skipping generation.\n";
             }
             else
             {
-                std::cerr
-                    << "Daily report failed; it will be retried\n";
+                if (generateDailySalesReport(connection))
+                {
+                    last_checked_date = current_date;
+
+                    std::cout
+                        << "Daily sales report generated successfully.\n";
+                }
+                else
+                {
+                    std::cerr
+                        << "Daily report failed; it will be retried\n";
+                }
             }
         }
     }
@@ -2799,44 +3051,173 @@ int main()
             return crow::response(403, "Password change required");
         }
 
-        if (role != "admin" && role != "storekeeper")
+        if (role != "cashier")
         {
             return crow::response(403, "Access denied");
         }
-        if (mysql_query(connection,
-            "SELECT report_id, report_message, is_read, created_at "
+
+        // Retrieve the latest report.
+        const char* report_query =
+            "SELECT report_id, report_date, created_at "
             "FROM daily_stock_reports "
-            "ORDER BY created_at DESC") != 0)
+            "ORDER BY created_at DESC, report_id DESC "
+            "LIMIT 1";
+
+        if (mysql_query(connection, report_query) != 0)
         {
-            return crow::response(500, "Failed to retrieve daily stock reports");
+            std::cerr << "Failed to retrieve daily sales report: "
+                    << mysql_error(connection) << '\n';
+            return crow::response(500, "Failed to retrieve daily sales report");
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_RES* report_result = mysql_store_result(connection);
 
-        if (result == nullptr)
+        if (report_result == nullptr)
         {
-            return crow::response(500, "Failed to retrieve reports");
+            return crow::response(500, "Failed to retrieve report data");
         }
 
-        crow::json::wvalue reports;
+        MYSQL_ROW report_row = mysql_fetch_row(report_result);
+
+        if (report_row == nullptr)
+        {
+            mysql_free_result(report_result);
+
+            crow::json::wvalue response;
+            response["message"] = "No daily sales report is available yet.";
+
+            return crow::response(response);
+        }
+
+        int report_id = std::stoi(report_row[0]);
+
+        crow::json::wvalue response;
+
+        response["report_id"] = report_id;
+        response["report_date"] = report_row[1] ? report_row[1] : "";
+        response["created_at"] = report_row[2] ? report_row[2] : "";
+
+        mysql_free_result(report_result);
+
+        // Retrieve the individual book sales rows.
+        const char* items_query =
+            "SELECT book_id, book_title, copies_sold, unit_price, revenue "
+            "FROM daily_sales_report_items "
+            "WHERE report_id = ? "
+            "ORDER BY book_title ASC, unit_price ASC";
+
+        MYSQL_STMT* item_stmt = mysql_stmt_init(connection);
+
+        if (item_stmt == nullptr)
+        {
+            return crow::response(500, "Failed to initialize report items query");
+        }
+
+        if (mysql_stmt_prepare(
+                item_stmt,
+                items_query,
+                static_cast<unsigned long>(strlen(items_query))) != 0)
+        {
+            std::cerr << "Failed to prepare report items query: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to prepare report items query");
+        }
+
+        MYSQL_BIND input_param[1]{};
+
+        input_param[0].buffer_type = MYSQL_TYPE_LONG;
+        input_param[0].buffer = &report_id;
+
+        if (mysql_stmt_bind_param(item_stmt, input_param) != 0 ||
+            mysql_stmt_execute(item_stmt) != 0)
+        {
+            std::cerr << "Failed to retrieve report items: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to retrieve report items");
+        }
+
+        MYSQL_BIND output[5]{};
+
+        int book_id = 0;
+        int copies_sold = 0;
+        double unit_price = 0.0;
+        double revenue = 0.0;
+
+        char book_title[256]{};
+
+        unsigned long title_length = 0;
+        my_bool title_is_null = 0;
+
+        output[0].buffer_type = MYSQL_TYPE_LONG;
+        output[0].buffer = &book_id;
+
+        output[1].buffer_type = MYSQL_TYPE_STRING;
+        output[1].buffer = book_title;
+        output[1].buffer_length = sizeof(book_title);
+        output[1].length = &title_length;
+        output[1].is_null = &title_is_null;
+
+        output[2].buffer_type = MYSQL_TYPE_LONG;
+        output[2].buffer = &copies_sold;
+
+        output[3].buffer_type = MYSQL_TYPE_DOUBLE;
+        output[3].buffer = &unit_price;
+
+        output[4].buffer_type = MYSQL_TYPE_DOUBLE;
+        output[4].buffer = &revenue;
+
+        if (mysql_stmt_bind_result(item_stmt, output) != 0)
+        {
+            std::cerr << "Failed to bind report item results: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to bind report item results");
+        }
+
+        crow::json::wvalue items;
 
         int index = 0;
+        int total_copies = 0;
+        double total_revenue = 0.0;
 
-        MYSQL_ROW row;
+        int fetch_status;
 
-        while ((row = mysql_fetch_row(result)) != nullptr)
+        while ((fetch_status = mysql_stmt_fetch(item_stmt)) == 0 ||
+               fetch_status == MYSQL_DATA_TRUNCATED)
         {
-            reports[index]["report_id"] = std::stoi(row[0]);
-            reports[index]["report_message"] = row[1];
-            reports[index]["is_read"] = std::stoi(row[2]);
-            reports[index]["created_at"] = row[3];
+            items[index]["book_id"] = book_id;
+
+            items[index]["book_title"] =
+                title_is_null ? "Unknown title" :
+                std::string(book_title, title_length);
+
+            items[index]["copies_sold"] = copies_sold;
+            items[index]["unit_price"] = unit_price;
+            items[index]["revenue"] = revenue;
+
+            total_copies += copies_sold;
+            total_revenue += revenue;
 
             index++;
         }
 
-        mysql_free_result(result);
+        if (fetch_status != MYSQL_NO_DATA)
+        {
+            std::cerr << "Failed while fetching report items: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to read report items");
+        }
 
-        return crow::response(reports);
+        mysql_stmt_close(item_stmt);
+
+        response["items"] = std::move(items);
+        response["total_copies"] = total_copies;
+        response["total_revenue"] = total_revenue;
+
+        return crow::response(response);
     });
 
     // Sales Summary Report
@@ -4469,13 +4850,19 @@ int main()
         }
 
         std::string query =
-            "SELECT n.notification_id, n.book_id, n.message, "
+            "SELECT n.notification_id, n.book_id, n.report_id, n.message, "
             "COALESCE(uns.is_read, 0) AS is_read, n.created_at "
             "FROM notifications AS n "
             "LEFT JOIN user_notification_status AS uns "
             "ON n.notification_id = uns.notification_id "
-            "AND uns.user_id = " + std::to_string(user_id) + " "
-            "ORDER BY n.created_at DESC";
+            "AND uns.user_id = " + std::to_string(user_id) + " ";
+
+        if (role != "cashier")
+        {
+            query += "WHERE n.report_id IS NULL ";
+        }
+
+        query += "ORDER BY n.created_at DESC";
 
         if (mysql_query(connection, query.c_str()) != 0)
         {
@@ -4496,10 +4883,22 @@ int main()
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
             notifications[index]["notification_id"] = std::stoi(row[0]);
-            notifications[index]["book_id"] = std::stoi(row[1]);
-            notifications[index]["message"] = row[2];
-            notifications[index]["is_read"] = std::stoi(row[3]);
-            notifications[index]["created_at"] = row[4];
+
+            // Book notifications have a book_id; report notifications may not.
+            if (row[1] != nullptr)
+            {
+                notifications[index]["book_id"] = std::stoi(row[1]);
+            }
+
+            // Daily report notifications have a report_id.
+            if (row[2] != nullptr)
+            {
+                notifications[index]["report_id"] = std::stoi(row[2]);
+            }
+
+            notifications[index]["message"] = row[3] ? row[3] : "";
+            notifications[index]["is_read"] = std::stoi(row[4]);
+            notifications[index]["created_at"] = row[5] ? row[5] : "";
 
             index++;
         }
