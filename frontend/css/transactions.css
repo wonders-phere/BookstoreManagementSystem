@@ -1,0 +1,309 @@
+/* Transactions page */
+.transactions-main {
+    min-width: 0;
+}
+
+.transactions-section {
+    margin-bottom: 25px;
+}
+
+.transactions-section h2 {
+    margin-bottom: 20px;
+}
+
+/* Book search */
+#bookSearch {
+    width: 100%;
+    max-width: 500px;
+    padding: 12px;
+    margin-bottom: 25px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: 16px;
+}
+
+/* Available books */
+#booksContainer {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 20px;
+}
+
+.book-card {
+    position: relative;
+    padding: 20px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+}
+
+.book-card h3 {
+    margin-top: 0;
+}
+
+.out-of-stock {
+    color: #b42318;
+}
+
+.low-stock {
+    color: #b54708;
+    font-weight: 600;
+}
+
+/* Book tooltip */
+.book-tooltip {
+    display: none;
+    position: fixed;
+    width: 220px;
+    padding: 12px;
+    background: white;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+    z-index: 1000;
+    pointer-events: none;
+}
+
+.book-tooltip p {
+    margin: 4px 0;
+}
+
+.book-card.show-tooltip .book-tooltip {
+    display: block;
+}
+
+/* Results and pagination */
+#resultsCount {
+    margin-top: 18px;
+    color: var(--color-muted);
+    font-size: 14px;
+}
+
+#pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 15px;
+    margin-top: 20px;
+}
+
+#pagination button {
+    padding: 8px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: white;
+}
+
+#pagination button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* Current sale */
+#cartContainer {
+    width: 100%;
+}
+
+.cart-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.cart-table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+
+.cart-table th,
+.cart-table td {
+    padding: 12px 15px;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.cart-table th {
+    background: var(--color-background);
+    font-weight: 600;
+}
+
+.cart-table tbody tr:hover {
+    background: #fafafa;
+}
+
+.quantity-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.quantity-controls button {
+    min-width: 30px;
+    padding: 5px 9px;
+}
+
+/* Cart Remove button*/
+.remove-item {
+    padding: 6px 12px;
+    border: 1px solid #fecaca;
+    border-radius: var(--radius-sm);
+    background: #fef2f2;
+    color: #b42318;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.remove-item:hover {
+    background: #fee2e2;
+    border-color: #fca5a5;
+}
+
+#saleTotal {
+    margin-top: 25px;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+#completeSaleButton {
+    margin-top: 10px;
+}
+
+#saleMessage {
+    margin-top: 12px;
+}
+
+/* Transaction confirmation dialog */
+#saleConfirmationDialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    width: min(90%, 480px);
+    max-height: 80vh;
+    overflow-y: auto;
+    border: none;
+    border-radius: var(--radius-md);
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+
+#saleConfirmationDialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+#confirmationItems {
+    margin: 20px 0;
+}
+
+.confirmation-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 16px;
+}
+
+.confirmation-table th,
+.confirmation-table td {
+    padding: 10px 8px;
+    text-align: left;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.confirmation-table th:last-child,
+.confirmation-table td:last-child {
+    text-align: center;
+    width: 90px;
+}
+
+.confirmation-table th {
+    background: var(--color-background);
+}
+
+.confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+#confirmationMessage {
+    margin-top: 12px;
+    color: #b42318;
+}
+
+/* Responsive layout */
+@media (max-width: 600px) {
+    #booksContainer {
+        grid-template-columns: 1fr;
+    }
+
+    .confirmation-actions {
+        flex-wrap: wrap;
+    }
+}
+
+/* Add to Sale button */
+.book-card button {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: #565d6b;
+    color: white;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.book-card button:hover:not(:disabled) {
+    background: #3d414d;
+    transform: translateY(-1px);
+}
+
+.book-card button:disabled {
+    background: #9ca3af;
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
+/* Transaction action buttons */
+#completeSaleButton,
+#confirmSaleButton,
+#cancelSaleButton {
+    padding: 9px 16px;
+    font-size: 14px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+#completeSaleButton {
+    margin-top: 10px;
+}
+
+/* Primary actions */
+#completeSaleButton,
+#confirmSaleButton {
+    background: #7d869a;
+    color: white;
+    border: none;
+}
+
+#completeSaleButton:hover:not(:disabled),
+#confirmSaleButton:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+/* Cancel button */
+#cancelSaleButton {
+    background: #f3f4f6;
+    color: #374151;
+    border: 1px solid var(--color-border);
+}
+
+#cancelSaleButton:hover {
+    background: #e5e7eb;
+}
