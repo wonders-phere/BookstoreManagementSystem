@@ -132,3 +132,130 @@ button {
 .login-message.error {
     color: #dc2626;
 }
+
+/* Shared page layout */
+.page-layout {
+    min-height: 100vh;
+}
+
+/* Shared sidebar */
+.sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 240px;
+    height: 100vh;
+    overflow-y: auto;
+
+    display: flex;
+    flex-direction: column;
+
+    padding: 28px 20px;
+    background: var(--color-primary);
+    color: white;
+}
+
+.sidebar h2 {
+    margin-bottom: 36px;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sidebar nav a {
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    color: #d1d5db;
+    text-decoration: none;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.sidebar nav a:hover,
+.sidebar nav a.active {
+    background: var(--color-primary-hover);
+    color: white;
+}
+
+/* Shared logout button */
+.sidebar #logoutButton {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    flex-shrink: 0;
+    margin-top: auto;
+    padding: 12px 16px;
+    font-size: 16px;
+}
+
+.sidebar #logoutButton {
+    background: #f5f0e6;
+    color: #222;
+    border: none;
+    border-radius: var(--radius-sm);
+    text-align: center;
+}
+
+.sidebar #logoutButton:hover {
+    background: #e8dfcf;
+}
+
+/* Content beside the fixed sidebar */
+.page-main {
+    min-width: 0;
+    width: calc(100% - 240px);
+    margin-left: 240px;
+}
+
+/* Responsive layout */
+@media (max-width: 700px) {
+    .sidebar {
+        position: static;
+        width: 100%;
+        height: auto;
+        overflow-y: visible;
+    }
+
+    .page-main {
+        width: 100%;
+        margin-left: 0;
+    }
+}
+
+/* Shared page header */
+.dashboard-header {
+    background: var(--color-surface);
+    padding: 25px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.dashboard-header h1 {
+    font-size: 26px;
+    margin-bottom: 8px;
+}
+
+.dashboard-header p {
+    color: var(--color-muted);
+}
+
+/* Shared page content */
+.dashboard-content {
+    padding: 30px;
+}
+
+/* Shared content card */
+.dashboard-card {
+    background: var(--color-surface);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+    padding: 25px;
+}
+
+.dashboard-card h2 {
+    margin-bottom: 10px;
+}
