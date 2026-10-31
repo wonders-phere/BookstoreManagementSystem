@@ -1,5 +1,11 @@
 const API_URL = "http://localhost:18080";
 
+const sessionToken = localStorage.getItem("sessionToken");
+
+if (!sessionToken) {
+    window.location.href = "index.html";
+}
+
 let books = [];
 let cart = [];
 let currentPage = 1;
@@ -32,27 +38,54 @@ document.addEventListener("DOMContentLoaded", () => {
         .getElementById("confirmSaleButton")
         .addEventListener("click", completeSale);
 
+    // Book event delegation
+    document
+        .getElementById("booksContainer")
+        .addEventListener("click", event => {
+            const button = event.target.closest(".add-to-cart-button");
 
+            if (!button) return;
+
+            const bookId = Number(button.dataset.bookId);
+            addToCart(bookId);
+        });
+        
+    // Cart event delegation
+    document
+        .getElementById("cartContainer")
+        .addEventListener("click", event => {
+            const button = event.target.closest("button");
+
+            if (!button) return;
+
+            const bookId = Number(button.dataset.bookId);
+
+            if (button.classList.contains("increase-quantity")) {
+                increaseQuantity(bookId);
+            } else if (button.classList.contains("decrease-quantity")) {
+                decreaseQuantity(bookId);
+            } else if (button.classList.contains("remove-item")) {
+                removeFromCart(bookId);
+            }
+        });
+
+    // Window resize
     window.addEventListener("resize", () => {
         currentPage = 1;
         displayBooks();
     });
-    
+
     displayCart();
 });
 
-
 async function loadBooks() {
-
-    const token = localStorage.getItem("sessionToken");
-
     try {
 
         const response = await fetch(
             `${API_URL}/books`,
             {
                 headers: {
-                    "Authorization": `Bearer ${token}`
+                    "Authorization": `Bearer ${sessionToken}`
                 }
             }
         );
@@ -180,7 +213,8 @@ function displayBooks() {
                 <p>Minimum stock: ${book.minimum_stock ?? "N/A"}</p>
             </div>
             <button
-                onclick="addToCart(${book.book_id})"
+                class="add-to-cart-button"
+                data-book-id="${book.book_id}"
                 ${book.quantity <= 0 ? "disabled" : ""}
             >
                 Add to Sale
@@ -319,14 +353,16 @@ function displayCart() {
                 <td>
                     <div class="quantity-controls">
                         <button
-                            onclick="decreaseQuantity(${item.book_id})"
+                            class="decrease-quantity"
+                            data-book-id="${item.book_id}"
                             aria-label="Decrease ${item.title} quantity"
                         >−</button>
 
                         <span>${item.quantity}</span>
 
                         <button
-                            onclick="increaseQuantity(${item.book_id})"
+                            class="increase-quantity"
+                            data-book-id="${item.book_id}"
                             aria-label="Increase ${item.title} quantity"
                         >+</button>
                     </div>
@@ -335,10 +371,10 @@ function displayCart() {
                 <td>₦${subtotal.toLocaleString()}</td>
 
                 <td>
-                    <button
-                        class="remove-item"
-                        onclick="removeFromCart(${item.book_id})"
-                    >Remove</button>
+                        <button
+                            class="remove-item"
+                            data-book-id="${item.book_id}"
+                        >Remove</button>
                 </td>
             </tr>
         `;
@@ -490,8 +526,6 @@ async function completeSale() {
 
     confirmButton.disabled = true;
 
-    const token = localStorage.getItem("sessionToken");
-
     button.disabled = true;
     message.textContent = "Processing sale...";
 
@@ -503,7 +537,7 @@ async function completeSale() {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "Authorization": `Bearer ${token}`
+                    "Authorization": `Bearer ${sessionToken}`
                 },
                 body: JSON.stringify({
                     items: cart.map(item => ({
