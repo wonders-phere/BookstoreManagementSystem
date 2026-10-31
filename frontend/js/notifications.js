@@ -47,6 +47,31 @@ async function loadNotifications() {
             const card = document.createElement("article");
             card.className = "notification-card";
 
+            const isReportNotification =
+                notification.report_id !== undefined &&
+                notification.report_id !== null;
+
+            if (isReportNotification) {
+                card.classList.add("report-notification");
+                card.tabIndex = 0;
+                card.setAttribute("role", "link");
+                card.setAttribute("aria-label", "Open daily sales report");
+
+                const openReport = () => {
+                    window.location.href =
+                        `reports.html?report_id=${notification.report_id}`;
+                };
+
+                card.addEventListener("click", openReport);
+
+                card.addEventListener("keydown", event => {
+                    if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openReport();
+                    }
+                });
+            }
+
             const isRead = Number(notification.is_read) === 1;
 
             if (!isRead) {
@@ -80,6 +105,7 @@ async function loadNotifications() {
                 button.textContent = "Mark as read";
 
                 button.addEventListener("click", async () => {
+                    event.stopPropagation();
                     button.disabled = true;
 
                     try {
