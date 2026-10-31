@@ -610,98 +610,140 @@ std::string generateSessionToken()
 }
 
 // Token validation
-    bool authenticateSession(
-        MYSQL* connection,
-        const std::string& token,
-        int& user_id,
-        std::string& role)
+bool authenticateSession(
+    MYSQL* connection,
+    const std::string& token,
+    int& user_id,
+    std::string& role)
+{
+    if (token.empty())
     {
-        if (token.empty())
-        {
-            return false;
-        }
-
-        const char* query =
-            "SELECT users.user_id, users.role "
-            "FROM sessions "
-            "JOIN users ON sessions.user_id = users.user_id "
-            "WHERE sessions.token = ? "
-            "AND users.is_active = TRUE "
-            "AND sessions.expires_at > NOW()";
-
-        MYSQL_STMT* statement = mysql_stmt_init(connection);
-
-        if (statement == nullptr)
-        {
-            return false;
-        }
-
-        if (mysql_stmt_prepare(
-                statement, query,
-                static_cast<unsigned long>(strlen(query))) != 0)
-        {
-            mysql_stmt_close(statement);
-            return false;
-        }
-
-        MYSQL_BIND input_bind[1]{};
-        unsigned long token_length =
-            static_cast<unsigned long>(token.length());
-
-        input_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        input_bind[0].buffer = const_cast<char*>(token.data());
-        input_bind[0].buffer_length = token_length;
-        input_bind[0].length = &token_length;
-
-        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
-            mysql_stmt_execute(statement) != 0)
-        {
-            mysql_stmt_close(statement);
-            return false;
-        }
-
-        MYSQL_BIND output_bind[2]{};
-
-        int retrieved_user_id = 0;
-        char retrieved_role[32]{};
-        unsigned long role_length = 0;
-
-        output_bind[0].buffer_type = MYSQL_TYPE_LONG;
-        output_bind[0].buffer = &retrieved_user_id;
-
-        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[1].buffer = retrieved_role;
-        output_bind[1].buffer_length = sizeof(retrieved_role) - 1;
-        output_bind[1].length = &role_length;
-
-        if (mysql_stmt_bind_result(statement, output_bind) != 0)
-        {
-            mysql_stmt_close(statement);
-            return false;
-        }
-
-        int fetch_result = mysql_stmt_fetch(statement);
-
-        if (fetch_result != 0)
-        {
-            mysql_stmt_close(statement);
-            return false;
-        }
-
-        if (role_length >= sizeof(retrieved_role))
-        {
-            mysql_stmt_close(statement);
-            return false;
-        }
-
-        retrieved_role[role_length] = '\0';
-
-        user_id = retrieved_user_id;
-        role = retrieved_role;
-
-        mysql_stmt_close(statement);
-        return true;
+        return false;
     }
+
+    const char* query =
+        "SELECT users.user_id, users.role "
+        "FROM sessions "
+        "JOIN users ON sessions.user_id = users.user_id "
+        "WHERE sessions.token = ? "
+        "AND users.is_active = TRUE "
+        "AND sessions.expires_at > NOW()";
+
+    MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+    if (statement == nullptr)
+    {
+        return false;
+    }
+
+    if (mysql_stmt_prepare(
+            statement, query,
+            static_cast<unsigned long>(strlen(query))) != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    MYSQL_BIND input_bind[1]{};
+    unsigned long token_length =
+        static_cast<unsigned long>(token.length());
+
+    input_bind[0].buffer_type = MYSQL_TYPE_STRING;
+    input_bind[0].buffer = const_cast<char*>(token.data());
+    input_bind[0].buffer_length = token_length;
+    input_bind[0].length = &token_length;
+
+    if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+        mysql_stmt_execute(statement) != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    MYSQL_BIND output_bind[2]{};
+
+    int retrieved_user_id = 0;
+    char retrieved_role[32]{};
+    unsigned long role_length = 0;
+
+    output_bind[0].buffer_type = MYSQL_TYPE_LONG;
+    output_bind[0].buffer = &retrieved_user_id;
+
+    output_bind[1].buffer_type = MYSQL_TYPE_STRING;
+    output_bind[1].buffer = retrieved_role;
+    output_bind[1].buffer_length = sizeof(retrieved_role) - 1;
+    output_bind[1].length = &role_length;
+
+    if (mysql_stmt_bind_result(statement, output_bind) != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    int fetch_result = mysql_stmt_fetch(statement);
+
+    if (fetch_result != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    if (role_length >= sizeof(retrieved_role))
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    retrieved_role[role_length] = '\0';
+
+    user_id = retrieved_user_id;
+    role = retrieved_role;
+
+    mysql_stmt_close(statement);
+    return true;
+}
+
+// Invalidate Session Helper Function
+bool invalidateSession(MYSQL* connection, const std::string& token)
+{
+    const char* query =
+        "DELETE FROM sessions WHERE token = ?";
+
+    MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+    if (statement == nullptr)
+        return false;
+
+    if (mysql_stmt_prepare(
+            statement, query,
+            static_cast<unsigned long>(strlen(query))) != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    MYSQL_BIND input_bind[1]{};
+
+    unsigned long token_length =
+        static_cast<unsigned long>(token.length());
+
+    input_bind[0].buffer_type = MYSQL_TYPE_STRING;
+    input_bind[0].buffer = const_cast<char*>(token.data());
+    input_bind[0].buffer_length = token_length;
+    input_bind[0].length = &token_length;
+
+    if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+        mysql_stmt_execute(statement) != 0)
+    {
+        mysql_stmt_close(statement);
+        return false;
+    }
+
+    bool deleted = mysql_stmt_affected_rows(statement) == 1;
+
+    mysql_stmt_close(statement);
+    return deleted;
+}
 
 // Checks if users must change password
 bool mustChangePassword(MYSQL* connection, int user_id)
@@ -5203,6 +5245,11 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
+        if (!mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change is not required");
+        }
+
         auto body = crow::json::load(req.body);
 
         if (!body)
@@ -5215,6 +5262,13 @@ int main()
             !body.has("confirm_password"))
         {
             return crow::response(400, "All password fields are required");
+        }
+
+        if (body["current_password"].t() != crow::json::type::String ||
+            body["new_password"].t() != crow::json::type::String ||
+            body["confirm_password"].t() != crow::json::type::String)
+        {
+            return crow::response(400, "Password fields must be strings");
         }
 
         std::string current_password = body["current_password"].s();
@@ -5288,7 +5342,13 @@ int main()
 
         int fetch_result = mysql_stmt_fetch(statement);
 
-        if (fetch_result != 0)
+        if (fetch_result == MYSQL_NO_DATA)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(404, "User account not found");
+        }
+
+        if (fetch_result != 0 && fetch_result != MYSQL_DATA_TRUNCATED)
         {
             mysql_stmt_close(statement);
             return crow::response(500, "Failed to read password");
@@ -5315,11 +5375,18 @@ int main()
             return crow::response(500, "Failed to hash new password");
         }
 
-        // Update the password and clear the forced-change flag.
+        // Begin transaction.
+        if (mysql_query(connection, "START TRANSACTION") != 0)
+        {
+            return crow::response(500, "Failed to start transaction");
+        }
+
+        // Update password and clear forced-change flag.
         MYSQL_STMT* update_statement = mysql_stmt_init(connection);
 
         if (update_statement == nullptr)
         {
+            mysql_query(connection, "ROLLBACK");
             return crow::response(500, "Failed to initialize update statement");
         }
 
@@ -5327,9 +5394,12 @@ int main()
             "UPDATE users SET password_hash = ?, must_change_password = FALSE "
             "WHERE user_id = ?";
 
-        if (mysql_stmt_prepare(update_statement, update_query, strlen(update_query)) != 0)
+        if (mysql_stmt_prepare(
+                update_statement, update_query,
+                static_cast<unsigned long>(strlen(update_query))) != 0)
         {
             mysql_stmt_close(update_statement);
+            mysql_query(connection, "ROLLBACK");
             return crow::response(500, "Failed to prepare password update");
         }
 
@@ -5350,10 +5420,25 @@ int main()
             mysql_stmt_execute(update_statement) != 0)
         {
             mysql_stmt_close(update_statement);
+            mysql_query(connection, "ROLLBACK");
             return crow::response(500, "Failed to update password");
-        }   
+        }
 
         mysql_stmt_close(update_statement);
+
+        // Invalidate the session used for this password change.
+        if (!invalidateSession(connection, token))
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to invalidate session");
+        }
+
+        // Commit both operations.
+        if (mysql_query(connection, "COMMIT") != 0)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to complete password change");
+        }
 
         return crow::response(200, "Password changed successfully");
     });
