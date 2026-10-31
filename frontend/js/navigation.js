@@ -17,7 +17,7 @@ function setupNavigation() {
 
     const roleLinks = {
         admin: `
-            <a href="sales.html">Sales</a>
+            <a href="transactions.html">Transactions</a>
             <a href="reports.html">Reports</a>
             <a href="users.html">User Management</a>
             <a href="settings.html">Settings</a>
@@ -25,7 +25,7 @@ function setupNavigation() {
             <a href="trash.html">Trash</a>
         `,
         cashier: `
-            <a href="sales.html">Sales</a>
+            <a href="transactions.html">Transactions</a>
             <a href="reports.html">Reports</a>
         `,
         storekeeper: `
