@@ -11,6 +11,12 @@ if (!sessionToken) {
     window.location.href = "index.html";
 }
 
+// helper function to control feedback
+function showPasswordMessage(message, type = "error") {
+    changePasswordMessage.textContent = message;
+    changePasswordMessage.className = `form-message ${type}`;
+}
+
 changePasswordForm.addEventListener("submit", async function (event) {
     event.preventDefault();
 
@@ -26,8 +32,7 @@ changePasswordForm.addEventListener("submit", async function (event) {
     changePasswordMessage.textContent = "";
 
     if (newPassword !== confirmPassword) {
-        changePasswordMessage.textContent =
-            "The new passwords do not match.";
+        showPasswordMessage("The new passwords do not match.");
         return;
     }
 
@@ -68,11 +73,20 @@ changePasswordForm.addEventListener("submit", async function (event) {
             return;
         }
 
-        changePasswordMessage.textContent =
-            "Password changed successfully. Redirecting to login...";
+        showPasswordMessage(
+            "Password changed successfully. Redirecting to login...",
+            "success"
+        );
 
         // Clear the old session and require a fresh login.
-        localStorage.clear();
+        [
+            "sessionToken",
+            "userRole",
+            "username",
+            "fullName",
+            "userId",
+            "mustChangePassword"
+        ].forEach(key => localStorage.removeItem(key));
 
         changePasswordForm.reset();
 
