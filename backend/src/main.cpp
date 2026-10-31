@@ -3571,26 +3571,16 @@ int main()
                 end_date + "', INTERVAL 1 DAY)";
         }
 
-        // Summarize only items belonging to books that are not trashed.
-        std::string summary_query =
-            "SELECT "
-            "COUNT(DISTINCT t.transaction_id), "
-            "COALESCE(SUM(ti.quantity), 0), "
-            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
-            "COALESCE(SUM("
-            "CASE WHEN ti.cost_price IS NOT NULL "
-            "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
-            "ELSE 0 END), 0), "
-            "COALESCE(SUM("
-            "CASE WHEN ti.cost_price IS NULL "
-            "THEN ti.quantity ELSE 0 END), 0) "
-            "FROM transaction_items ti "
-            "JOIN transactions t "
-            "ON t.transaction_id = ti.transaction_id "
-            "JOIN books b "
-            "ON b.book_id = ti.book_id "
-            "WHERE b.is_deleted = FALSE" +
-            date_filter;
+            // Generate sales summary
+            std::string summary_query =
+                "SELECT "
+                "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+                "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
+                "FROM transaction_items ti "
+                "JOIN transactions t "
+                "ON t.transaction_id = ti.transaction_id "
+                "WHERE 1 = 1" +
+                date_filter;
 
         if (mysql_query(connection, summary_query.c_str()) != 0)
         {
@@ -3608,15 +3598,11 @@ int main()
 
         crow::json::wvalue report;
 
-        report["transaction_count"] = row && row[0] ? std::stoi(row[0]) : 0;
+        report["total_revenue"] =
+            row && row[0] ? std::stod(row[0]) : 0.0;
 
-        report["copies_sold"] = row && row[1] ? std::stoi(row[1]) : 0;
-
-        report["total_revenue"] = row && row[2] ? std::stod(row[2]) : 0.0;
-
-        report["gross_profit"] = row && row[3] ? std::stod(row[3]) : 0.0;
-
-        report["copies_with_unknown_cost"] = row && row[4] ? std::stoi(row[4]) : 0;
+        report["gross_profit"] =
+            row && row[1] ? std::stod(row[1]) : 0.0;
 
         mysql_free_result(result);
 
@@ -3624,22 +3610,12 @@ int main()
         std::string daily_query =
             "SELECT "
             "DATE(t.transaction_date), "
-            "COUNT(DISTINCT t.transaction_id), "
-            "COALESCE(SUM(ti.quantity), 0), "
             "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
-            "COALESCE(SUM("
-            "CASE WHEN ti.cost_price IS NOT NULL "
-            "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
-            "ELSE 0 END), 0), "
-            "COALESCE(SUM("
-            "CASE WHEN ti.cost_price IS NULL "
-            "THEN ti.quantity ELSE 0 END), 0) "
+            "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
             "FROM transaction_items ti "
             "JOIN transactions t "
             "ON t.transaction_id = ti.transaction_id "
-            "JOIN books b "
-            "ON b.book_id = ti.book_id "
-            "WHERE b.is_deleted = FALSE" +
+            "WHERE 1 = 1" +
             date_filter +
             " GROUP BY DATE(t.transaction_date) "
             "ORDER BY DATE(t.transaction_date) ASC";
@@ -3662,16 +3638,12 @@ int main()
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
             daily_sales[index]["date"] = row[0] ? row[0] : "";
-            daily_sales[index]["transaction_count"] =
-                row[1] ? std::stod(row[1]) : 0;
-            daily_sales[index]["copies_sold"] =
-                row[2] ? std::stod(row[2]) : 0;
+
             daily_sales[index]["revenue"] =
-                row[3] ? std::stod(row[3]) : 0.0;
+                row[1] ? std::stod(row[1]) : 0.0;
+
             daily_sales[index]["gross_profit"] =
-                row[4] ? std::stod(row[4]) : 0.0;
-            daily_sales[index]["copies_with_unknown_cost"] =
-                row[5] ? std::stoi(row[5]) : 0;
+                row[2] ? std::stod(row[2]) : 0.0;
 
             ++index;
         }
