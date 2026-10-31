@@ -1,11 +1,8 @@
 function setupNavigation() {
-
     const role = localStorage.getItem("userRole");
     const navigation = document.getElementById("navigation");
 
-    if (!navigation) {
-        return;
-    }
+    if (!navigation) return;
 
     const commonLinks = `
         <a href="dashboard.html">Dashboard</a>
@@ -13,30 +10,57 @@ function setupNavigation() {
         <a href="notifications.html">Notifications</a>
     `;
 
-    if (role === "admin") {
-
-        navigation.innerHTML = commonLinks + `
+    const roleLinks = {
+        admin: `
             <a href="sales.html">Sales</a>
             <a href="reports.html">Reports</a>
             <a href="users.html">User Management</a>
             <a href="settings.html">Settings</a>
             <a href="activity.html">Activity</a>
             <a href="trash.html">Trash</a>
-        
-        `;
-
-    } else if (role === "cashier") {
-
-        navigation.innerHTML = commonLinks + `
+        `,
+        cashier: `
             <a href="sales.html">Sales</a>
             <a href="reports.html">Reports</a>
-        `;
-
-    } else if (role === "storekeeper") {
-
-        navigation.innerHTML = commonLinks + `
+        `,
+        storekeeper: `
             <a href="reports.html">Reports</a>
             <a href="trash.html">Trash</a>
-        `;
+        `
+    };
+
+    navigation.innerHTML = commonLinks + (roleLinks[role] || "");
+
+    const currentPage = window.location.pathname.split("/").pop();
+
+    navigation.querySelectorAll("a").forEach(link => {
+        if (link.getAttribute("href") === currentPage) {
+            link.classList.add("active");
+            link.setAttribute("aria-current", "page");
+        }
+    });
+
+    let logoutButton = document.getElementById("logoutButton");
+
+    if (!logoutButton) {
+        logoutButton = document.createElement("button");
+        logoutButton.id = "logoutButton";
+        logoutButton.className = "btn";
+        logoutButton.textContent = "Logout";
+
+        navigation.closest(".sidebar").appendChild(logoutButton);
     }
+
+    logoutButton.addEventListener("click", () => {
+        [
+            "sessionToken",
+            "userRole",
+            "username",
+            "fullName",
+            "userId",
+            "mustChangePassword"
+        ].forEach(key => localStorage.removeItem(key));
+
+        window.location.href = "index.html";
+    });
 }
