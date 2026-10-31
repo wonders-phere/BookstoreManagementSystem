@@ -4857,7 +4857,11 @@ int main()
             "ON n.notification_id = uns.notification_id "
             "AND uns.user_id = " + std::to_string(user_id) + " ";
 
-        if (role != "cashier")
+        if (role == "cashier")
+        {
+            query += "WHERE n.report_id IS NOT NULL ";
+        }
+        else
         {
             query += "WHERE n.report_id IS NULL ";
         }
