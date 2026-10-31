@@ -36,7 +36,7 @@
                 </div>
             </header>
 
-            <main id="adminReports">
+            <main id="reportsContainer">
 
                 <!-- Stock Status Report -->
                 <section class="report-section" id="stockReportSection">
@@ -58,6 +58,38 @@
                                     <td colspan="4">Loading stock report...</td>
                                 </tr>
                             </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section class="report-section" id="dailySalesReconciliationSection" hidden>
+                    <h2>Daily Sales Report</h2>
+
+                    <p id="dailySalesReportStatus" role="status">
+                        Loading daily sales report...
+                    </p>
+
+                    <div class="table-container">
+                        <table id="dailySalesReportTable">
+                            <thead>
+                                <tr>
+                                    <th>Book</th>
+                                    <th>Copies Sold</th>
+                                    <th>Unit Price</th>
+                                    <th>Revenue</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="dailySalesReportBody"></tbody>
+
+                            <tfoot>
+                                <tr>
+                                    <th>Total</th>
+                                    <th id="dailySalesTotalCopies">0</th>
+                                    <th></th>
+                                    <th id="dailySalesTotalRevenue">₦0.00</th>
+                                </tr>
+                            </tfoot>
                         </table>
                     </div>
                 </section>

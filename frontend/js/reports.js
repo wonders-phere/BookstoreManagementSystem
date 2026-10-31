@@ -1,4 +1,3 @@
-
 const sessionToken = localStorage.getItem("sessionToken");
 const role = localStorage.getItem("userRole");
 const fullName = localStorage.getItem("fullName");
@@ -10,25 +9,57 @@ if (!sessionToken) {
     window.location.href = "index.html";
 }
 
-if (role !== "admin" && role !== "storekeeper") {
-    window.location.href = "dashboard.html";
+if (
+    role !== "admin" &&
+    role !== "storekeeper" &&
+    role !== "cashier"
+) {
+    window.location.href = "index.html";
 }
 
 const isAdmin = role === "admin";
+const isStorekeeper = role === "storekeeper";
+const isCashier = role === "cashier";
 
-if (!isAdmin) {
-    document.getElementById("adminReports").querySelectorAll(
+const reportsContainer = document.getElementById("reportsContainer");
+
+// Role Visibility
+if (isStorekeeper) {
+    reportsContainer.querySelectorAll(
         ".report-section:not(#stockReportSection)"
     ).forEach(section => section.hidden = true);
 
-    document.querySelector(".page-header h1").textContent = "Stock Status Report";
+    document.querySelector(".page-header h1").textContent =
+        "Stock Status Report";
+}
+
+console.log("Reports container:", reportsContainer);
+console.log(
+    "Daily sales section:",
+    document.getElementById("dailySalesReconciliationSection")
+);
+if (isCashier) {
+    reportsContainer.querySelectorAll(
+        ".report-section"
+    ).forEach(section => section.hidden = true);
+
+    document.getElementById(
+        "dailySalesReconciliationSection"
+    ).hidden = false;
+
+    document.querySelector(".page-header h1").textContent =
+        "Daily Sales Report";
 }
 
 // Display welcome message
 const welcomeMessage = document.getElementById("welcomeMessage");
 
 if (welcomeMessage) {
-    welcomeMessage.textContent = `Admin Reports — ${fullName || "Admin"}`;
+    welcomeMessage.textContent = isCashier
+        ? `Daily Sales Report — ${fullName || "Cashier"}`
+        : isStorekeeper
+            ? `Stock Report — ${fullName || "Storekeeper"}`
+            : `Admin Reports — ${fullName || "Admin"}`;
 }
 
 setupNavigation();
@@ -111,6 +142,69 @@ async function loadStockReport() {
     }
 }
 
+// Daily Sales Report
+async function loadDailySalesReport() {
+    const status = document.getElementById("dailySalesReportStatus");
+    const tableBody = document.getElementById("dailySalesReportBody");
+    const totalCopies = document.getElementById("dailySalesTotalCopies");
+    const totalRevenue = document.getElementById("dailySalesTotalRevenue");
+
+    status.textContent = "Loading daily sales report...";
+    tableBody.replaceChildren();
+    totalCopies.textContent = "0";
+    totalRevenue.textContent = "₦0.00";
+
+    try {
+        const report = await fetchReport("/daily-stock-report");
+
+        if (report.message) {
+            status.textContent = report.message;
+            return;
+        }
+
+        const reportTime = report.created_at.split(" ")[1];
+
+        status.textContent =
+            `Report date: ${report.report_date} | Time: ${reportTime}`;
+
+        if (!report.items || report.items.length === 0) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+
+            cell.colSpan = 4;
+            cell.textContent = "No sales recorded for this report.";
+
+            row.appendChild(cell);
+            tableBody.appendChild(row);
+        } else {
+            report.items.forEach(item => {
+                const row = document.createElement("tr");
+
+                const values = [
+                    item.book_title,
+                    item.copies_sold,
+                    formatCurrency(item.unit_price),
+                    formatCurrency(item.revenue)
+                ];
+
+                values.forEach(value => {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+
+                tableBody.appendChild(row);
+            });
+        }
+
+        totalCopies.textContent = report.total_copies;
+        totalRevenue.textContent = formatCurrency(report.total_revenue);
+
+    } catch (error) {
+        console.error("Failed to load daily sales report:", error);
+        status.textContent = error.message;
+    }
+}
 
 // Format amounts as Nigerian Naira
 function formatCurrency(amount) {
@@ -525,10 +619,16 @@ document.getElementById("bookSort").addEventListener(
 );
 
 // Start loading the summary
-loadStockReport();
+if (isAdmin || isStorekeeper) {
+    loadStockReport();
+}
 
 if (isAdmin) {
     loadSalesSummary();
     loadCategoryReport();
     loadBestSellingBooks();
+}
+
+if (isCashier) {
+    loadDailySalesReport();
 }
