@@ -259,3 +259,81 @@ button {
 .dashboard-card h2 {
     margin-bottom: 10px;
 }
+
+/* Mobile navigation */
+#menuButton {
+    display: none;
+}
+
+#menuBackdrop {
+    display: none;
+}
+
+@media (max-width: 700px) {
+
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 260px;
+        height: 100vh;
+        z-index: 1001;
+        overflow-y: auto;
+
+        transform: translateX(-100%);
+        transition: transform 0.3s ease;
+    }
+
+    .sidebar.sidebar-open {
+        transform: translateX(0);
+    }
+
+    #menuButton {
+        position: fixed;
+        top: 15px;
+        left: 15px;
+        z-index: 1003;
+
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        width: 44px;
+        height: 44px;
+
+        border: none;
+        border-radius: 6px;
+        background: #222;
+        color: white;
+        cursor: pointer;
+    }
+
+    #menuButton svg {
+        width: 24px;
+        height: 24px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+    }
+
+    #menuBackdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background: rgba(0, 0, 0, 0.45);
+    }
+
+    #menuBackdrop.backdrop-visible {
+        display: block;
+    }
+
+    .page-main {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .dashboard-header {
+        padding-left: 75px;
+    }
+}
