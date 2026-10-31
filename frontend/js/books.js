@@ -10,87 +10,49 @@ let editingBookId = null;
 let restockingBookId = null;
 let restockInProgress = false;
 
-const showAddBookButton =
-    document.getElementById("showAddBookButton");
+let deletingBookId = null;
 
-const addBookForm =
-    document.getElementById("addBookForm");
+const deleteBookModal = document.getElementById("deleteBookModal");
+const deleteBookMessage = document.getElementById("deleteBookMessage");
+const confirmDeleteBook = document.getElementById("confirmDeleteBook");
+const cancelDeleteBook = document.getElementById("cancelDeleteBook");
 
-const cancelAddBook =
-    document.getElementById("cancelAddBook");
+const showAddBookButton = document.getElementById("showAddBookButton");
+const addBookForm = document.getElementById("addBookForm");
+const cancelAddBook = document.getElementById("cancelAddBook");
+const addBookSubmitButton = addBookForm.querySelector('button[type="submit"]');
+const addBookModal = document.getElementById("addBookModal");
+const addBookModalTitle = document.querySelector("#addBookModal h2");
+const addBookSuccessMessage = document.getElementById("addBookSuccessMessage");
 
-const addBookMessage =
-    document.getElementById("addBookMessage");
-
-const restockBookModal =
-    document.getElementById("restockBookModal");
-
-const restockBookForm =
-    document.getElementById("restockBookForm");
-
-const cancelRestock =
-    document.getElementById("cancelRestock");
-
-const restockBookTitle =
-    document.getElementById("restockBookTitle");
-
-const restockCurrentQuantity =
-    document.getElementById("restockCurrentQuantity");
-
-const restockQuantity =
-    document.getElementById("restockQuantity");
-
-const restockMessage =
-    document.getElementById("restockMessage");
-
-const restockSubmitButton =
-    restockBookForm.querySelector(
-        "button[type='submit']"
-    );
+const restockBookModal = document.getElementById("restockBookModal");
+const restockBookForm = document.getElementById("restockBookForm");
+const restockBookTitle = document.getElementById("restockBookTitle");
+const restockCurrentQuantity = document.getElementById("restockCurrentQuantity");
+const restockQuantity = document.getElementById("restockQuantity");
+const restockMessage = document.getElementById("restockMessage");
+const restockSubmitButton = restockBookForm.querySelector("button[type='submit']");
+const cancelRestock = document.getElementById("cancelRestock");
 
 
 if (role === "admin" || role === "storekeeper") {
-
     showAddBookButton.style.display = "block";
-
 } else {
-
     showAddBookButton.style.display = "none";
 }
 
-showAddBookButton.addEventListener(
-    "click",
-    function () {
+showAddBookButton.addEventListener("click", function () {
 
-        addBookModal.style.display = "flex";
+    addBookSubmitButton.classList.remove("editing");
 
-        showAddBookButton.style.display = "none";
-    }
-);
+    addBookModalTitle.textContent = "Add Book";
+    addBookSubmitButton.textContent = "Add Book";
 
+    addBookModal.style.display = "flex";
+    showAddBookButton.style.display = "none";
+});
 
-cancelAddBook.addEventListener(
-    "click",
-    function () {
-
-        addBookForm.reset();
-
-        addBookModal.style.display = "none";
-        showAddBookButton.style.display = "block";
-
-        editingBookId = null;
-
-        document.querySelector(
-            "#addBookModal h2"
-        ).textContent = "Add New Book";
-
-        document.querySelector(
-            "#addBookForm button[type='submit']"
-        ).textContent = "Add Book";
-
-        addBookSuccessMessage.textContent = "";
-    }
-);
+cancelAddBook.addEventListener("click", resetAddBookModal);
 
 // Enter moves through through all form fields
 addBookForm.addEventListener(
@@ -147,19 +109,6 @@ addBookForm.addEventListener(
         const quantity = document.getElementById("bookQuantity").value;
 
         const minimumStock = document.getElementById("bookMinimumStock").value;
-
-        const addBookSuccessMessage = document.getElementById("addBookSuccessMessage");
-
-        console.log({
-            title,
-            author,
-            isbn,
-            category,
-            price,
-            costPrice,
-            quantity,
-            minimumStock
-        });
 
         if (
             price === "" ||
@@ -221,28 +170,8 @@ addBookForm.addEventListener(
             await loadBooks();
 
             setTimeout(function () {
-
-                addBookModal.style.display = "none";
-                showAddBookButton.style.display = "block";
-
-                editingBookId = null;
-
-                document.querySelector(
-                    "#addBookModal h2"
-                ).textContent = "Add New Book";
-
-                document.querySelector(
-                    "#addBookForm button[type='submit']"
-                ).textContent = "Add Book";
-
-                addBookSuccessMessage.textContent = "";
-
+                resetAddBookModal();
             }, 1000);
-
-            console.log(
-                "Book operation successful:",
-            data
-            );
 
         } catch (error) {
 
@@ -296,6 +225,21 @@ async function loadBooks() {
     }
 }
 
+function resetAddBookModal() {
+    addBookForm.reset();
+
+    addBookModal.style.display = "none";
+    showAddBookButton.style.display =
+        role === "admin" || role === "storekeeper" ? "block" : "none";
+
+    editingBookId = null;
+
+    addBookModalTitle.textContent = "Add New Book";
+    addBookSubmitButton.textContent = "Add Book";
+    addBookSubmitButton.classList.remove("editing");
+
+    addBookSuccessMessage.textContent = "";
+}
 
 function displayBooks(bookList) {
 
@@ -321,25 +265,46 @@ function displayBooks(bookList) {
                 role === "admin" || role === "storekeeper"
                 ? `
                 <button
-                    class="edit-book-button"
+                    class="action-button edit-book-button"
                     data-book-id="${book.book_id}"
+                    title="Edit book"
+                    aria-label="Edit book"
                 >
-                    Edit
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 20h9"/>
+                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+                    </svg>
                 </button>
 
                 <button
-                    class="restock-book-button"
+                    class="action-button restock-book-button"
                     data-book-id="${book.book_id}"
+                    title="Restock book"
+                    aria-label="Restock book"
                 >
-                    Restock
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 7v5h-5"/>
+                        <path d="M4 17v-5h5"/>
+                        <path d="M5.6 9a7 7 0 0 1 12-2L20 12"/>
+                        <path d="M18.4 15a7 7 0 0 1-12 2L4 12"/>
+                    </svg>
                 </button>
 
                 <button
-                    class="delete-book-button"
+                    class="action-button delete-book-button"
                     data-book-id="${book.book_id}"
+                    title="Delete book"
+                    aria-label="Delete book"
                 >
-                    Delete
-                </button>                `
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 6h18"/>
+                        <path d="M8 6V4h8v2"/>
+                        <path d="m19 6-1 14H6L5 6"/>
+                        <path d="M10 11v5"/>
+                        <path d="M14 11v5"/>
+                    </svg>
+                </button>
+                `
                 : "-"
             }
         </td>
@@ -349,234 +314,211 @@ function displayBooks(bookList) {
 
     booksMessage.textContent = `${bookList.length} book(s) found.`;
 
-    document.querySelectorAll(".edit-book-button").forEach(
-        function (button) {
-            button.addEventListener("click", function () {
-                const bookId = Number(button.dataset.bookId);
+}
 
-                const book = bookList.find(function (item) {
-                    return item.book_id === bookId;
-                });
+// Handle Edit, Restock and Delete actions
+document.getElementById("booksTableBody").addEventListener(
+    "click",
+    function (event) {
 
-                if (!book) {
-                    return;
-                }
+        const editButton = event.target.closest(".edit-book-button");
+        const restockButton = event.target.closest(".restock-book-button");
+        const deleteButton = event.target.closest(".delete-book-button");
 
-                editingBookId = book.book_id;
-
-                document.querySelector("#addBookModal h2").textContent = "Edit Book";
-
-                document.getElementById("bookTitle").value = book.title;
-
-                document.getElementById("bookAuthor").value = book.author;
-
-                document.getElementById("bookIsbn").value = book.isbn || "";
-
-                document.getElementById("bookCategory").value = book.category || "";
-
-                document.getElementById("bookPrice").value = book.price;
-
-                document.getElementById("bookCostPrice").value = book.cost_price ?? "";
-
-                document.getElementById("bookQuantity").value = book.quantity;
-
-                document.getElementById("bookMinimumStock").value = book.minimum_stock;
-
-                document.querySelector(
-                    "#addBookForm button[type='submit']"
-                ).textContent = "Save Changes";
-
-                addBookModal.style.display = "flex";
-                showAddBookButton.style.display = "none";
-            });
+        // Ignore clicks that aren't on an action button
+        if (!editButton && !restockButton && !deleteButton) {
+            return;
         }
-    );
 
-    document.querySelectorAll(".restock-book-button").forEach(
-        function (button) {
-            button.addEventListener(
-                "click",
-                function () {
+        const clickedButton = editButton || restockButton || deleteButton;
+        const bookId = Number(clickedButton.dataset.bookId);
 
-                    const bookId = Number(button.dataset.bookId);
+        const book = books.find(function (item) {
+            return item.book_id === bookId;
+        });
 
-                    const book = bookList.find(function (item) {
-                        return item.book_id === bookId;
-                    });
-
-                    if (!book) {
-                        return;
-                    }
-
-                    restockingBookId = book.book_id;
-
-                    restockBookTitle.textContent = book.title;
-
-                    restockCurrentQuantity.textContent = book.quantity;
-
-                    restockQuantity.value = "";
-
-                    restockMessage.textContent = "";
-
-                    restockBookModal.style.display = "flex";
-
-                    restockQuantity.focus();
-                }
-            );
+        if (!book) {
+            return;
         }
-    );
 
-    cancelRestock.addEventListener(
-        "click",
-        function () {
+        // EDIT BOOK
+        if (editButton) {
+
+            editingBookId = book.book_id;
+
+            addBookModalTitle.textContent = "Edit Book";
+
+            document.getElementById("bookTitle").value = book.title;
+            document.getElementById("bookAuthor").value = book.author;
+            document.getElementById("bookIsbn").value = book.isbn || "";
+            document.getElementById("bookCategory").value = book.category || "";
+            document.getElementById("bookPrice").value = book.price;
+            document.getElementById("bookCostPrice").value = book.cost_price ?? "";
+            document.getElementById("bookQuantity").value = book.quantity;
+            document.getElementById("bookMinimumStock").value = book.minimum_stock;
+
+            addBookSubmitButton.textContent = "Save Changes";
+            addBookSubmitButton.classList.add("editing");
+
+            addBookModal.style.display = "flex";
+            showAddBookButton.style.display = "none";
+
+            return;
+        }
+
+        // RESTOCK BOOK
+        if (restockButton) {
+
+            restockingBookId = book.book_id;
+
+            restockBookTitle.textContent = book.title;
+            restockCurrentQuantity.textContent = book.quantity;
+
+            restockQuantity.value = "";
+            restockMessage.textContent = "";
+
+            restockBookModal.style.display = "flex";
+            restockQuantity.focus();
+
+            return;
+        }
+
+        // DELETE BOOK
+        if (deleteButton) {
+
+            deletingBookId = book.book_id;
+
+            deleteBookMessage.textContent =
+                `Are you sure you want to delete "${book.title}"?`;
+
+            deleteBookModal.style.display = "flex";
+        }
+    }
+);
+
+// Cancel restocking
+cancelRestock.addEventListener("click", function () {
+    restockBookForm.reset();
+    restockBookModal.style.display = "none";
+    restockingBookId = null;
+    restockMessage.textContent = "";
+});
+
+// Handle restocking
+restockBookForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+
+    if (restockInProgress) return;
+
+    const quantity = Number(restockQuantity.value);
+
+    if (quantity <= 0) {
+        restockMessage.textContent =
+            "Quantity must be greater than zero.";
+        return;
+    }
+
+    if (restockingBookId === null) {
+        restockMessage.textContent = "No book selected.";
+        return;
+    }
+
+    restockInProgress = true;
+    restockSubmitButton.disabled = true;
+    restockMessage.textContent = "Restocking...";
+
+    try {
+        const response = await fetch(
+            `http://localhost:18080/books/${restockingBookId}/restock`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${sessionToken}`
+                },
+                body: JSON.stringify({ quantity })
+            }
+        );
+
+        const data = await response.text();
+
+        if (!response.ok) {
+            throw new Error(data || "Failed to restock book.");
+        }
+
+        restockMessage.textContent = data;
+
+        await loadBooks();
+
+        setTimeout(function () {
             restockBookForm.reset();
             restockBookModal.style.display = "none";
             restockingBookId = null;
             restockMessage.textContent = "";
-        }
-    );
+        }, 1000);
 
-    restockBookForm.addEventListener(
-        "submit",
-        async function (event) {
-            event.preventDefault();
-            if (restockInProgress) {
-                return;
-            }
+    } catch (error) {
+        console.error("Failed to restock book:", error);
+        restockMessage.textContent =
+            error.message || "Unable to connect to the server.";
 
-            restockInProgress = true;
-            restockSubmitButton.disabled = true;
+    } finally {
+        restockInProgress = false;
+        restockSubmitButton.disabled = false;
+    }
+});
 
-            const quantity = Number(restockQuantity.value);
-            if (quantity <= 0) {
-                restockMessage.textContent = "Quantity must be greater than zero.";
-                return;
-            }
+// Cancel deletion
+cancelDeleteBook.addEventListener("click", function () {
+    deleteBookModal.style.display = "none";
+    deletingBookId = null;
+});
 
-            if (restockingBookId === null) {
-                restockMessage.textContent = "No book selected.";
-                return;
-            }
+confirmDeleteBook.addEventListener("click", async function () {
 
-            restockMessage.textContent = "Restocking...";
-            try {
-                const response = await fetch(
-                    `http://localhost:18080/books/${restockingBookId}/restock`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "Authorization":
-                            `Bearer ${sessionToken}`
-                    },
-                    body: JSON.stringify({
-                        quantity: quantity
-                    })
+    if (deletingBookId === null) {
+        return;
+    }
+
+    confirmDeleteBook.disabled = true;
+    confirmDeleteBook.textContent = "Deleting...";
+
+    try {
+
+        const response = await fetch(
+            `http://localhost:18080/books/${deletingBookId}`,
+            {
+                method: "DELETE",
+                headers: {
+                    "Authorization": `Bearer ${sessionToken}`
                 }
-            );
-
-            const data = await response.text();
-
-            if (!response.ok) {
-                restockMessage.textContent = data;
-                restockInProgress = false;
-                restockSubmitButton.disabled = false;
-                return;
             }
+        );
 
-            restockMessage.textContent = data;
+        const data = await response.text();
 
-            await loadBooks();
-
-            setTimeout(function () {
-
-                restockBookForm.reset();
-                restockBookModal.style.display = "none";
-                restockingBookId = null;
-                restockMessage.textContent = "";
-                restockInProgress = false;
-                restockSubmitButton.disabled = false;
-
-            }, 1000);
-
-            } catch (error) {
-                console.error(
-                    "Failed to restock book:",
-                    error
-                );
-
-                restockInProgress = false;
-                restockSubmitButton.disabled = false;
-                restockMessage.textContent = "Unable to connect to the server.";
-            }
+        if (!response.ok) {
+            throw new Error(data || "Failed to delete book.");
         }
-    );
 
-    document.querySelectorAll(".delete-book-button").forEach(
-        function (button) {
+        deleteBookModal.style.display = "none";
+        deletingBookId = null;
 
-            button.addEventListener(
-                "click",
-                async function () {
+        await loadBooks();
 
-                    const bookId =
-                        Number(button.dataset.bookId);
+    } catch (error) {
 
-                    const confirmed =
-                        confirm(
-                            "Are you sure you want to delete this book?"
-                        );
+        console.error("Failed to delete book:", error);
 
-                    if (!confirmed) {
-                        return;
-                    }
+        deleteBookMessage.textContent = error.message;
 
-                    try {
+    } finally {
 
-                        const response = await fetch(
-                            `http://localhost:18080/books/${bookId}`,
-                            {
-                                method: "DELETE",
-                                headers: {
-                                    "Authorization":
-                                        `Bearer ${sessionToken}`
-                                }
-                            }
-                        );
+        confirmDeleteBook.disabled = false;
+        confirmDeleteBook.textContent = "Delete";
 
-                    const data =
-                        await response.text();
-
-                    if (!response.ok) {
-
-                        console.error(
-                            "Failed to delete book:",
-                            data
-                        );
-
-                        alert(data);
-
-                        return;
-                    }
-
-                    await loadBooks();
-
-                    } catch (error) {
-
-                        console.error(
-                            "Failed to delete book:",
-                        error
-                        );
-
-                        alert(
-                            "Unable to connect to the server."
-                        );
-                    }
-                }
-            );
-        }
-    );
-}
+    }
+});
 
 
 document.getElementById("bookSearch").addEventListener(
@@ -597,15 +539,5 @@ document.getElementById("bookSearch").addEventListener(
         displayBooks(filteredBooks);
     }
 );
-
-
-document.getElementById("logoutButton").addEventListener(
-    "click",
-    function () {
-        localStorage.clear();
-        window.location.href = "index.html";
-    }
-);
-
 
 loadBooks();

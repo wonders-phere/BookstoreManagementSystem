@@ -4,27 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Books - Bookstore Management System</title>
+
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/books.css">
 </head>
 
 <body>
 
-    <div class="dashboard-layout">
+    <div class="page-layout">
 
         <aside class="sidebar">
-
             <h2>Bookstore</h2>
-
             <nav id="navigation"></nav>
-
-            <button id="logoutButton">
-                Logout
-            </button>
-
         </aside>
 
-
-        <main class="dashboard-main">
+        <main class="page-main books-main">
 
             <header class="dashboard-header">
 
@@ -78,7 +72,7 @@
                                     <th>Selling Price</th>
                                     <th>Cost Price</th>
                                     <th>Quantity</th>
-                                    <th>Actions</th>
+                                    <th class="actions-header">Action</th>
                                 </tr>
                             </thead>
 
@@ -197,6 +191,28 @@
                 </button>
 
             </form>
+
+        </div>
+
+        <!-- Delete Confirmation Modal -->
+        <div id="deleteBookModal" class="modal">
+            <div class="modal-content confirmation-content">
+
+            <h2>Delete Book?</h2>
+
+            <p id="deleteBookMessage">
+                Are you sure you want to delete this book?
+            </p>
+
+            <div class="confirmation-actions">
+                <button type="button" id="cancelDeleteBook">
+                    Cancel
+                </button>
+
+                <button type="button" id="confirmDeleteBook">
+                    Delete
+                </button>
+            </div>
 
         </div>
 
