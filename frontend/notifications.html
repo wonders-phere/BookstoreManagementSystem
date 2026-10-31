@@ -1,46 +1,51 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Notifications | Bookstore Management</title>
+
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/notifications.css">
 </head>
 
 <body>
-    <div class="dashboard-container">
+    <div class="page-layout">
 
         <aside class="sidebar">
             <h2>Bookstore</h2>
             <nav id="navigation"></nav>
-            <button id="logout-button" type="button">Logout</button>
         </aside>
 
-        <main class="main-content">
-            <header class="page-header">
+        <main class="page-main notifications-main">
+
+            <header class="dashboard-header">
                 <div>
                     <h1>Notifications</h1>
                     <p>Stay updated on your bookstore's stock.</p>
                 </div>
             </header>
 
-            <section class="notifications-section">
-                <div class="notifications-toolbar">
-                    <h2>All notifications</h2>
-                    <span id="unread-count">0 unread</span>
-                </div>
+            <section class="dashboard-content">
+                <div class="dashboard-card">
 
-                <div id="notifications-list">
-                    <p>Loading notifications...</p>
+                    <div class="notifications-toolbar">
+                        <h2>All notifications</h2>
+                        <span id="unread-count">0 unread</span>
+                    </div>
+
+                    <p id="notifications-message" class="notifications-message"></p>
+                    <div id="notifications-list">
+                        <p>Loading notifications...</p>
+                    </div>
+
                 </div>
             </section>
-        </main>
 
+        </main>
     </div>
 
     <script src="js/navigation.js"></script>
     <script src="js/notifications.js"></script>
-    
 </body>
 </html>

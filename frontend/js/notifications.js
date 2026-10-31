@@ -8,6 +8,7 @@ setupNavigation();
 
 const notificationsList = document.getElementById("notifications-list");
 const unreadCount = document.getElementById("unread-count");
+const notificationsMessage = document.getElementById("notifications-message");
 
 async function loadNotifications() {
     notificationsList.textContent = "Loading notifications...";
@@ -47,29 +48,19 @@ async function loadNotifications() {
             const card = document.createElement("article");
             card.className = "notification-card";
 
+            card.dataset.notificationId = notification.notification_id;
+
             const isReportNotification =
                 notification.report_id !== undefined &&
                 notification.report_id !== null;
 
             if (isReportNotification) {
                 card.classList.add("report-notification");
+                card.dataset.reportId = notification.report_id;
+
                 card.tabIndex = 0;
                 card.setAttribute("role", "link");
                 card.setAttribute("aria-label", "Open daily sales report");
-
-                const openReport = () => {
-                    window.location.href =
-                        `reports.html?report_id=${notification.report_id}`;
-                };
-
-                card.addEventListener("click", openReport);
-
-                card.addEventListener("keydown", event => {
-                    if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        openReport();
-                    }
-                });
             }
 
             const isRead = Number(notification.is_read) === 1;
@@ -104,32 +95,6 @@ async function loadNotifications() {
                 button.type = "button";
                 button.textContent = "Mark as read";
 
-                button.addEventListener("click", async () => {
-                    event.stopPropagation();
-                    button.disabled = true;
-
-                    try {
-                        const response = await fetch(
-                            `http://localhost:18080/notifications/${notification.notification_id}/read`,
-                            {
-                                method: "POST",
-                                headers: {
-                                    "Authorization": `Bearer ${sessionToken}`
-                                }
-                            }
-                        );
-
-                        if (!response.ok) {
-                            throw new Error("Failed to mark notification as read");
-                        }
-
-                        await loadNotifications();
-                    } catch (error) {
-                        alert(error.message);
-                        button.disabled = false;
-                    }
-                });
-
                 card.appendChild(button);
             } else {
                 const status = document.createElement("small");
@@ -145,5 +110,76 @@ async function loadNotifications() {
         notificationsList.textContent = error.message;
     }
 }
+
+// Click handler
+notificationsList.addEventListener("click", async function (event) {
+
+    const button = event.target.closest("button");
+
+    // Mark notification as read
+    if (button) {
+        event.stopPropagation();
+
+        const card = button.closest(".notification-card");
+        const notificationId = card.dataset.notificationId;
+
+        button.disabled = true;
+        notificationsMessage.textContent = "";
+
+        try {
+            const response = await fetch(
+                `http://localhost:18080/notifications/${notificationId}/read`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${sessionToken}`
+                    }
+                }
+            );
+
+            if (!response.ok) {
+                throw new Error("Failed to mark notification as read.");
+            }
+
+            await loadNotifications();
+
+        } catch (error) {
+            notificationsMessage.textContent = error.message;
+            button.disabled = false;
+        }
+
+        return;
+    }
+
+    // Open daily sales report
+    const card = event.target.closest(".report-notification");
+
+    if (card && card.dataset.reportId) {
+        window.location.href =
+            `reports.html?report_id=${card.dataset.reportId}`;
+    }
+});
+
+// Keyboard support
+notificationsList.addEventListener("keydown", function (event) {
+
+    if (
+        event.key !== "Enter" &&
+        event.key !== " "
+    ) {
+        return;
+    }
+
+    const card = event.target.closest(".report-notification");
+
+    if (!card || event.target.closest("button")) {
+        return;
+    }
+
+    event.preventDefault();
+
+    window.location.href =
+        `reports.html?report_id=${card.dataset.reportId}`;
+});
 
 loadNotifications();
