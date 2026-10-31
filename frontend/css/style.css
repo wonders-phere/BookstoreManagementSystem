@@ -851,6 +851,68 @@ body {
 
 /* Reports page */
 
+/*Cashier-only reports page*/
+/* Daily Sales Report Table */
+#dailySalesReportTable {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+    background: #ffffff;
+    font-size: 14px;
+}
+
+#dailySalesReportTable th,
+#dailySalesReportTable td {
+    padding: 14px 16px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+#dailySalesReportTable thead {
+    background: #f1f5f9;
+}
+
+#dailySalesReportTable thead th {
+    color: #1e293b;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#dailySalesReportTable tbody tr:hover {
+    background: #f8fafc;
+}
+
+#dailySalesReportTable tbody td {
+    color: #334155;
+}
+
+#dailySalesReportTable tfoot {
+    background: #f1f5f9;
+    font-weight: 700;
+}
+
+#dailySalesReportTable tfoot th {
+    color: #0f172a;
+    border-top: 2px solid #cbd5e1;
+}
+
+#dailySalesReportTable th:nth-child(n+2),
+#dailySalesReportTable td:nth-child(n+2) {
+    text-align: right;
+}
+
+/* Allow horizontal scrolling on smaller screens */
+#dailySalesReconciliationSection .table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 15px;
+}
+
+#dailySalesReportTable {
+    min-width: 650px;
+}
+
+/*Storekeeper and Admin*/
 /* Stock Status Report */
 #stockReportSection .table-container {
     width: 100%;
