@@ -13,6 +13,11 @@
 #include <iomanip>
 #include <regex>
 #include <sstream>
+#include <cmath>
+#include <algorithm>
+#include <cctype>
+#include <unordered_set>
+#include "formatting.h"
 
 // One connection per request
 MYSQL* createDatabaseConnection()
@@ -1024,6 +1029,133 @@ std::string formatPrice(double price)
     return stream.str();
 }
 
+// Formatting Functions
+std::string toLowerCase(const std::string& text)
+{
+    std::string result = text;
+
+    std::transform(
+        result.begin(),
+        result.end(),
+        result.begin(),
+        [](unsigned char character)
+        {
+            return static_cast<char>(std::tolower(character));
+        }
+    );
+
+    return result;
+}
+
+
+std::string capitalizeWord(const std::string& word)
+{
+    std::string result = toLowerCase(word);
+
+    bool capitalizeNext = true;
+
+    for (char& character : result)
+    {
+        unsigned char ch = static_cast<unsigned char>(character);
+
+        if (std::isalnum(ch))
+        {
+            if (capitalizeNext)
+            {
+                character = static_cast<char>(std::toupper(ch));
+            }
+
+            capitalizeNext = false;
+        }
+        else
+        {
+            capitalizeNext = true;
+        }
+    }
+
+    return result;
+}
+
+
+std::string formatBookTitle(const std::string& title)
+{
+    static const std::unordered_set<std::string> minorWords = {
+        "a", "an", "and", "as", "at", "but",
+        "by", "for", "from", "in", "into",
+        "nor", "of", "on", "onto", "or",
+        "over", "per", "the", "to", "up",
+        "via", "with"
+    };
+
+    std::istringstream stream(title);
+
+    std::vector<std::string> words;
+    std::string word;
+
+    while (stream >> word)
+    {
+        words.push_back(word);
+    }
+
+    for (size_t i = 0; i < words.size(); ++i)
+    {
+        std::string lowerWord = toLowerCase(words[i]);
+
+        if (i != 0 &&
+            i != words.size() - 1 &&
+            minorWords.count(lowerWord))
+        {
+            words[i] = lowerWord;
+        }
+        else
+        {
+            words[i] = capitalizeWord(words[i]);
+        }
+    }
+
+    std::string result;
+
+    for (const auto& item : words)
+    {
+        if (!result.empty())
+        {
+            result += " ";
+        }
+
+        result += item;
+    }
+
+    return result;
+}
+
+
+std::string formatAuthorName(const std::string& author)
+{
+    std::istringstream stream(author);
+
+    std::vector<std::string> words;
+    std::string word;
+
+    while (stream >> word)
+    {
+        words.push_back(capitalizeWord(word));
+    }
+
+    std::string result;
+
+    for (const auto& item : words)
+    {
+        if (!result.empty())
+        {
+            result += " ";
+        }
+
+        result += item;
+    }
+
+    return result;
+}
+
 int main()
 {
     if (sodium_init() < 0)
@@ -1606,6 +1738,10 @@ int main()
         std::string isbn = body["isbn"].s();
         std::string category = body["category"].s();
 
+        // Format before saving
+        title = Formatting::formatBookTitle(title);
+        author = Formatting::formatAuthorName(author);
+
         if (isbn.empty())
         {
             std::string duplicate_query =
@@ -1711,8 +1847,27 @@ int main()
 
         }
 
-        double price = body["price"].d();
+        // Validate cost_price
+        if (!body.has("cost_price") ||
+            (body["cost_price"].t() != crow::json::type::Number))
+        {
+            return crow::response(
+                400,
+                "Cost price is required and must be a valid number"
+            );
+        }
+
         double cost_price = body["cost_price"].d();
+
+        if (!std::isfinite(cost_price) || cost_price < 0)
+        {
+            return crow::response(
+                400,
+                "Cost price must be a valid non-negative amount"
+            );
+        }
+
+        double price = body["price"].d();
         int quantity = body["quantity"].i();
         int minimum_stock = body["minimum_stock"].i();
 
@@ -1844,6 +1999,7 @@ int main()
         );
     });
 
+    // Edit Book
     CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::PUT)
     ([](const crow::request& req, int book_id)
     {
@@ -1955,15 +2111,39 @@ int main()
             return crow::response(400, "Invalid JSON");
         }
 
+        // Validate cost_price
+        if (!body.has("cost_price") ||
+            body["cost_price"].t() != crow::json::type::Number)
+        {
+            return crow::response(
+                400,
+                "Cost price is required and must be a valid number"
+            );
+        }
+
+        double cost_price = body["cost_price"].d();
+
+        if (!std::isfinite(cost_price) || cost_price < 0)
+        {
+            return crow::response(
+                400,
+                "Cost price must be a valid non-negative amount"
+            );
+        }
+
+        // Retrieve submitted values
         std::string title = body["title"].s();
         std::string author = body["author"].s();
         std::string isbn = body["isbn"].s();
         std::string category = body["category"].s();
 
         double price = body["price"].d();
-        double cost_price = body["cost_price"].d();
         int quantity = body["quantity"].i();
         int minimum_stock = body["minimum_stock"].i();
+
+        // Format before saving
+        title = Formatting::formatBookTitle(title);
+        author = Formatting::formatAuthorName(author);
 
         std::string changes;
 
@@ -4564,6 +4744,7 @@ int main()
             // 5. Unit price
             item_parameters[4].buffer_type = MYSQL_TYPE_DOUBLE;
             item_parameters[4].buffer = &price;
+
             // 6. Cost Price
             item_parameters[5].buffer_type = MYSQL_TYPE_DOUBLE;
             item_parameters[5].buffer = &cost_price;
