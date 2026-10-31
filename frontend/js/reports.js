@@ -23,21 +23,16 @@ const isCashier = role === "cashier";
 
 const reportsContainer = document.getElementById("reportsContainer");
 
-// Role Visibility
+// Role visibility
 if (isStorekeeper) {
     reportsContainer.querySelectorAll(
         ".report-section:not(#stockReportSection)"
     ).forEach(section => section.hidden = true);
 
-    document.querySelector(".page-header h1").textContent =
+    document.querySelector(".dashboard-header h1").textContent =
         "Stock Status Report";
 }
 
-console.log("Reports container:", reportsContainer);
-console.log(
-    "Daily sales section:",
-    document.getElementById("dailySalesReconciliationSection")
-);
 if (isCashier) {
     reportsContainer.querySelectorAll(
         ".report-section"
@@ -47,11 +42,11 @@ if (isCashier) {
         "dailySalesReconciliationSection"
     ).hidden = false;
 
-    document.querySelector(".page-header h1").textContent =
+    document.querySelector(".dashboard-header h1").textContent =
         "Daily Sales Report";
 }
 
-// Display welcome message
+// Welcome message
 const welcomeMessage = document.getElementById("welcomeMessage");
 
 if (welcomeMessage) {
@@ -64,27 +59,69 @@ if (welcomeMessage) {
 
 setupNavigation();
 
-// Logout
-document.getElementById("logoutButton").addEventListener("click", function () {
-    localStorage.clear();
-    window.location.href = "index.html";
-});
 
-// Fetch data from the backend
+// --------------------------------------------------
+// General helpers
+// --------------------------------------------------
+
 async function fetchReport(endpoint) {
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: "GET",
         headers: {
-            "Authorization": `Bearer ${sessionToken}`
+            Authorization: `Bearer ${sessionToken}`
         }
     });
 
     if (!response.ok) {
-        throw new Error(`Request failed: ${endpoint} (${response.status})`);
+        throw new Error(
+            `Request failed: ${endpoint} (${response.status})`
+        );
     }
 
     return response.json();
 }
+
+function formatCurrency(amount) {
+    return new Intl.NumberFormat("en-NG", {
+        style: "currency",
+        currency: "NGN",
+        maximumFractionDigits: 2
+    }).format(amount ?? 0);
+}
+
+// Format a local date as YYYY-MM-DD
+function formatDateInput(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+
+    return `${year}-${month}-${day}`;
+}
+
+// Convert YYYY-MM-DD into a local Date object
+function parseLocalDate(dateString) {
+    const [year, month, day] = dateString.split("-").map(Number);
+
+    return new Date(year, month - 1, day);
+}
+
+// Get the default 30-calendar-day range, including today
+function getDefaultDateRange() {
+    const end = new Date();
+    const start = new Date(end);
+
+    start.setDate(start.getDate() - 29);
+
+    return {
+        startDate: formatDateInput(start),
+        endDate: formatDateInput(end)
+    };
+}
+
+
+// --------------------------------------------------
+// Stock Status Report
+// --------------------------------------------------
 
 async function loadStockReport() {
     const tbody = document.getElementById("stockReportTableBody");
@@ -101,48 +138,62 @@ async function loadStockReport() {
             return;
         }
 
-        message.textContent = `${books.length} book(s) need restocking.`;
+        message.textContent =
+            `${books.length} book(s) need restocking.`;
 
         books.forEach(book => {
-        const row = document.createElement("tr");
+            const row = document.createElement("tr");
 
-        const titleCell = document.createElement("td");
-        titleCell.textContent = book.title ?? "Untitled";
-        row.appendChild(titleCell);
+            const titleCell = document.createElement("td");
+            titleCell.textContent = book.title ?? "Untitled";
+            row.appendChild(titleCell);
 
-        [book.quantity, book.minimum_stock].forEach(value => {
-            const cell = document.createElement("td");
-            cell.textContent = Number(value ?? 0).toLocaleString("en-NG");
-            row.appendChild(cell);
+            [book.quantity, book.minimum_stock].forEach(value => {
+                const cell = document.createElement("td");
+
+                cell.textContent = Number(value ?? 0)
+                    .toLocaleString("en-NG");
+
+                row.appendChild(cell);
+            });
+
+            const statusCell = document.createElement("td");
+            const badge = document.createElement("span");
+
+            const isOutOfStock = book.status === "Out of stock";
+
+            badge.className =
+                `stock-status ${isOutOfStock ? "out" : "low"}`;
+
+            badge.textContent = book.status ?? "Unknown";
+
+            statusCell.appendChild(badge);
+            row.appendChild(statusCell);
+
+            tbody.appendChild(row);
         });
-
-        const statusCell = document.createElement("td");
-        const badge = document.createElement("span");
-
-        const isOutOfStock = book.status === "Out of stock";
-        badge.className = `stock-status ${isOutOfStock ? "out" : "low"}`;
-        badge.textContent = book.status ?? "Unknown";
-
-        statusCell.appendChild(badge);
-        row.appendChild(statusCell);
-
-        tbody.appendChild(row);
-    });
 
     } catch (error) {
         console.error("Failed to load stock report:", error);
+
         tbody.replaceChildren();
 
         const row = document.createElement("tr");
         const cell = document.createElement("td");
+
         cell.colSpan = 4;
         cell.textContent = "Unable to load the stock report.";
+
         row.appendChild(cell);
         tbody.appendChild(row);
     }
 }
 
-// Daily Sales Report
+
+// --------------------------------------------------
+// Daily Sales Reconciliation
+// --------------------------------------------------
+
 async function loadDailySalesReport() {
     const status = document.getElementById("dailySalesReportStatus");
     const tableBody = document.getElementById("dailySalesReportBody");
@@ -151,6 +202,7 @@ async function loadDailySalesReport() {
 
     status.textContent = "Loading daily sales report...";
     tableBody.replaceChildren();
+
     totalCopies.textContent = "0";
     totalRevenue.textContent = "₦0.00";
 
@@ -162,10 +214,13 @@ async function loadDailySalesReport() {
             return;
         }
 
-        const reportTime = report.created_at.split(" ")[1];
+        const reportTime = report.created_at
+            ? report.created_at.split(" ")[1]
+            : "";
 
         status.textContent =
-            `Report date: ${report.report_date} | Time: ${reportTime}`;
+            `Report date: ${report.report_date}` +
+            (reportTime ? ` | Time: ${reportTime}` : "");
 
         if (!report.items || report.items.length === 0) {
             const row = document.createElement("tr");
@@ -176,6 +231,7 @@ async function loadDailySalesReport() {
 
             row.appendChild(cell);
             tableBody.appendChild(row);
+
         } else {
             report.items.forEach(item => {
                 const row = document.createElement("tr");
@@ -197,74 +253,149 @@ async function loadDailySalesReport() {
             });
         }
 
-        totalCopies.textContent = report.total_copies;
-        totalRevenue.textContent = formatCurrency(report.total_revenue);
+        totalCopies.textContent = report.total_copies ?? 0;
+        totalRevenue.textContent =
+            formatCurrency(report.total_revenue);
 
     } catch (error) {
         console.error("Failed to load daily sales report:", error);
-        status.textContent = error.message;
+        status.textContent = "Unable to load the daily sales report.";
     }
 }
 
-// Format amounts as Nigerian Naira
-function formatCurrency(amount) {
-    return new Intl.NumberFormat("en-NG", {
-        style: "currency",
-        currency: "NGN",
-        maximumFractionDigits: 2
-    }).format(amount ?? 0);
+
+// --------------------------------------------------
+// Sales Summary and Daily Performance
+// --------------------------------------------------
+
+const salesStartDate = document.getElementById("salesStartDate");
+const salesEndDate = document.getElementById("salesEndDate");
+
+const salesSummaryStatus =
+    document.getElementById("salesSummaryStatus");
+
+const salesChartMessage =
+    document.getElementById("salesChartMessage");
+
+let dailySalesData = [];
+let activeMobileChart = "revenue";
+
+let revenueChartInstance = null;
+let profitChartInstance = null;
+let mobileSalesChartInstance = null;
+
+// Set initial date range
+function setDefaultSalesDates() {
+    const range = getDefaultDateRange();
+
+    salesStartDate.value = range.startDate;
+    salesEndDate.value = range.endDate;
+
+    salesStartDate.max = range.endDate;
+    salesEndDate.max = range.endDate;
 }
 
-// Chart function
-let salesPerformanceChartInstance = null;
+setDefaultSalesDates();
 
-function renderDailySalesCharts(dailySales) {
-    const labels = dailySales.map(item => item.date);
 
-    const revenueValues = dailySales.map(
-        item => Number(item.revenue ?? 0)
-    );
+// Validate the selected sales date range
+function validateSalesDates() {
+    const startDate = salesStartDate.value;
+    const endDate = salesEndDate.value;
 
-    const profitValues = dailySales.map(
-        item => Number(item.gross_profit ?? 0)
-    );
-
-    const canvas = document.getElementById("salesPerformanceChart");
-
-    if (salesPerformanceChartInstance) {
-        salesPerformanceChartInstance.destroy();
+    if (!startDate || !endDate) {
+        return "Please select both a start date and an end date.";
     }
 
-    salesPerformanceChartInstance = new Chart(canvas, {
-        type: "line",
+    if (startDate > endDate) {
+        return "Start date cannot be later than end date.";
+    }
+
+    return null;
+}
+
+
+// Fill missing dates in the backend response
+function fillMissingSalesDates(dailySales, startDate, endDate) {
+    const salesByDate = new Map();
+
+    dailySales.forEach(item => {
+        salesByDate.set(item.date, {
+            date: item.date,
+            revenue: Number(item.revenue ?? 0),
+            gross_profit: item.gross_profit == null
+                ? null
+                : Number(item.gross_profit)
+        });
+    });
+
+    const completeData = [];
+
+    const currentDate = parseLocalDate(startDate);
+    const lastDate = parseLocalDate(endDate);
+
+    while (currentDate <= lastDate) {
+        const dateString = formatDateInput(currentDate);
+
+        completeData.push(
+            salesByDate.get(dateString) ?? {
+                date: dateString,
+                revenue: 0,
+                gross_profit: null
+            }
+        );
+
+        currentDate.setDate(currentDate.getDate() + 1);
+    }
+
+    return completeData;
+}
+
+
+// Destroy existing charts
+function destroySalesCharts() {
+    if (revenueChartInstance) {
+        revenueChartInstance.destroy();
+        revenueChartInstance = null;
+    }
+
+    if (profitChartInstance) {
+        profitChartInstance.destroy();
+        profitChartInstance = null;
+    }
+
+    if (mobileSalesChartInstance) {
+        mobileSalesChartInstance.destroy();
+        mobileSalesChartInstance = null;
+    }
+}
+
+
+// Shared chart configuration
+function createSalesChartConfig(type, label, values, color) {
+    const isRevenue = type === "revenue";
+
+    return {
+        type: isRevenue ? "bar" : "line",
 
         data: {
-            labels: labels,
+            labels: dailySalesData.map(item => item.date),
 
-            datasets: [
-                {
-                    label: "Revenue (₦)",
-                    data: revenueValues,
-                    borderColor: "#2563eb",
-                    backgroundColor: "rgba(37, 99, 235, 0.10)",
-                    borderWidth: 2,
-                    pointRadius: 4,
-                    pointHoverRadius: 6,
-                    tension: 0.3,
-                    fill: false
-                },
-                {
-                    label: "Gross Profit (₦)",
-                    data: profitValues,
-                    borderColor: "#16a34a",
-                    backgroundColor: "rgba(22, 163, 74, 0.10)",
-                    borderWidth: 2,
-                    pointRadius: 4,
-                    pointHoverRadius: 6,
-                    tension: 0.3,
-                    fill: false
-                }
-            ]
+            datasets: [{
+                label,
+                data: values,
+                backgroundColor: isRevenue
+                    ? "rgba(37, 99, 235, 0.75)"
+                    : "rgba(22, 163, 74, 0.12)",
+                borderColor: color,
+                borderWidth: 2,
+                borderRadius: isRevenue ? 4 : 0,
+                tension: 0.3,
+                fill: !isRevenue,
+                spanGaps: false,
+                pointRadius: isRevenue ? 0 : 3,
+                pointHoverRadius: 5
+            }]
         },
 
         options: {
@@ -278,16 +409,18 @@ function renderDailySalesCharts(dailySales) {
 
             plugins: {
                 legend: {
-                    display: true,
-                    position: "top"
+                    display: false
                 },
 
                 tooltip: {
                     callbacks: {
-                        label: context =>
-                            `${context.dataset.label.replace(" (₦)", "")}: ${
-                                formatCurrency(context.parsed.y)
-                            }`
+                        label: context => {
+                            if (context.parsed.y === null) {
+                                return "Gross Profit: No data";
+                            }
+
+                            return `${label}: ${formatCurrency(context.parsed.y)}`;
+                        }
                     }
                 }
             },
@@ -297,6 +430,11 @@ function renderDailySalesCharts(dailySales) {
                     title: {
                         display: true,
                         text: "Date"
+                    },
+
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 0
                     }
                 },
 
@@ -315,21 +453,133 @@ function renderDailySalesCharts(dailySales) {
                 }
             }
         }
-    });
+    };
 }
 
-// Load sales summary
+
+// Render the charts appropriate to the current screen size
+function renderSalesCharts() {
+    destroySalesCharts();
+
+    if (dailySalesData.length === 0) {
+        salesChartMessage.textContent =
+            "No sales data is available for the selected date range.";
+
+        return;
+    }
+
+    salesChartMessage.textContent = "";
+
+    const isMobile = window.matchMedia("(max-width: 600px)").matches;
+
+    const revenueValues = dailySalesData.map(
+        item => item.revenue
+    );
+
+    const profitValues = dailySalesData.map(
+        item => item.gross_profit
+    );
+
+    if (isMobile) {
+        const isRevenue = activeMobileChart === "revenue";
+
+        const config = createSalesChartConfig(
+            activeMobileChart,
+            isRevenue ? "Revenue" : "Gross Profit",
+            isRevenue ? revenueValues : profitValues,
+            isRevenue ? "#2563eb" : "#16a34a"
+        );
+
+        mobileSalesChartInstance = new Chart(
+            document.getElementById("mobileSalesChart"),
+            config
+        );
+
+    } else {
+        revenueChartInstance = new Chart(
+            document.getElementById("revenueChart"),
+            createSalesChartConfig(
+                "revenue",
+                "Revenue",
+                revenueValues,
+                "#2563eb"
+            )
+        );
+
+        profitChartInstance = new Chart(
+            document.getElementById("profitChart"),
+            createSalesChartConfig(
+                "profit",
+                "Gross Profit",
+                profitValues,
+                "#16a34a"
+            )
+        );
+    }
+}
+
+
+// Mobile chart toggle
+document.querySelectorAll(".chart-toggle-btn").forEach(button => {
+    button.addEventListener("click", () => {
+        activeMobileChart = button.dataset.chart;
+
+        document.querySelectorAll(".chart-toggle-btn").forEach(item => {
+            const isActive = item === button;
+
+            item.classList.toggle("active", isActive);
+            item.setAttribute("aria-pressed", String(isActive));
+        });
+
+        if (window.matchMedia("(max-width: 600px)").matches) {
+            renderSalesCharts();
+        }
+    });
+});
+
+
+// Re-render charts when switching between desktop and mobile layouts
+let previousMobileState =
+    window.matchMedia("(max-width: 600px)").matches;
+
+window.addEventListener("resize", () => {
+    const currentMobileState =
+        window.matchMedia("(max-width: 600px)").matches;
+
+    if (currentMobileState !== previousMobileState) {
+        previousMobileState = currentMobileState;
+        renderSalesCharts();
+    }
+});
+
+
+// Fetch sales summary
 async function loadSalesSummary() {
+    const dateError = validateSalesDates();
+
+    if (dateError) {
+        salesSummaryStatus.textContent = dateError;
+        return;
+    }
+
+    const startDate = salesStartDate.value;
+    const endDate = salesEndDate.value;
+
+    const params = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate
+    });
+
+    salesSummaryStatus.textContent = "Loading sales summary...";
+    salesChartMessage.textContent = "";
+
+    document.getElementById("totalRevenue").textContent = "—";
+    document.getElementById("grossProfit").textContent = "—";
+
     try {
-        const data = await fetchReport("/reports/sales-summary");
-        renderDailySalesCharts(data.daily_sales ?? []);
-        
-
-        document.getElementById("transactionCount").textContent =
-            Number(data.transaction_count ?? 0).toLocaleString();
-
-        document.getElementById("copiesSold").textContent =
-            Number(data.copies_sold ?? 0).toLocaleString();
+        const data = await fetchReport(
+            `/reports/sales-summary?${params.toString()}`
+        );
 
         document.getElementById("totalRevenue").textContent =
             formatCurrency(data.total_revenue);
@@ -337,24 +587,52 @@ async function loadSalesSummary() {
         document.getElementById("grossProfit").textContent =
             formatCurrency(data.gross_profit);
 
-        const unknownCostNotice =
-            document.getElementById("unknownCostNotice");
+        dailySalesData = fillMissingSalesDates(
+            data.daily_sales ?? [],
+            startDate,
+            endDate
+        );
 
-        const unknownCopies = Number(data.copies_with_unknown_cost ?? 0);
+        renderSalesCharts();
 
-        unknownCostNotice.textContent = unknownCopies > 0
-            ? `${unknownCopies.toLocaleString()} copies have no recorded cost price, so their profit cannot be calculated.`
-            : "";
+        salesSummaryStatus.textContent =
+            `Showing results from ${startDate} to ${endDate}.`;
 
     } catch (error) {
         console.error("Failed to load sales summary:", error);
 
-        document.getElementById("reportError").textContent =
+        salesSummaryStatus.textContent =
             "Unable to load the sales summary. Please try again.";
+
+        salesChartMessage.textContent =
+            "Unable to load the sales charts.";
+
+        destroySalesCharts();
     }
 }
 
+
+// Apply sales summary filters
+document.getElementById("applySalesFilters").addEventListener(
+    "click",
+    loadSalesSummary
+);
+
+
+// Reset sales summary filters to the latest 30 days
+document.getElementById("clearSalesFilters").addEventListener(
+    "click",
+    () => {
+        setDefaultSalesDates();
+        loadSalesSummary();
+    }
+);
+
+
+// --------------------------------------------------
 // Category Chart
+// --------------------------------------------------
+
 let categoryChartInstance = null;
 
 async function loadCategoryReport() {
@@ -365,10 +643,10 @@ async function loadCategoryReport() {
             `/reports/best-sellers/categories?sort_by=${encodeURIComponent(sortBy)}`
         );
 
-        // Support the endpoint's categories array.
         const categories = data.categories ?? [];
 
         const labels = categories.map(item => item.category);
+
         const values = categories.map(category => {
             if (sortBy === "revenue") {
                 return Number(category.total_revenue ?? 0);
@@ -392,12 +670,14 @@ async function loadCategoryReport() {
 
             data: {
                 labels,
+
                 datasets: [{
                     label: sortBy === "revenue"
                         ? "Revenue (₦)"
                         : sortBy === "profit"
                             ? "Gross Profit (₦)"
                             : "Copies Sold",
+
                     data: values,
                     backgroundColor: "#2563eb",
                     borderRadius: 5
@@ -434,6 +714,7 @@ async function loadCategoryReport() {
                 scales: {
                     x: {
                         beginAtZero: true,
+
                         ticks: {
                             callback: value =>
                                 sortBy === "revenue" || sortBy === "profit"
@@ -458,19 +739,32 @@ document.getElementById("categorySort").addEventListener(
     loadCategoryReport
 );
 
-// Best Selling Books Chart
+
+// --------------------------------------------------
+// Best-Selling Books Chart
+// --------------------------------------------------
+
 let bookChartInstance = null;
 
 async function loadBestSellingBooks() {
     const startDate = document.getElementById("startDate").value;
     const endDate = document.getElementById("endDate").value;
     const sortBy = document.getElementById("bookSort").value;
+
     const limitInput = document.getElementById("bookLimit");
     const limit = Number(limitInput.value);
 
+    const message = document.getElementById("bookReportMessage");
+
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-        document.getElementById("bookReportMessage").textContent =
+        message.textContent =
             "Enter a whole number between 1 and 100.";
+        return;
+    }
+
+    if (startDate && endDate && startDate > endDate) {
+        message.textContent =
+            "Start date cannot be later than end date.";
         return;
     }
 
@@ -487,7 +781,6 @@ async function loadBestSellingBooks() {
         params.set("end_date", endDate);
     }
 
-    const message = document.getElementById("bookReportMessage");
     message.textContent = "";
 
     try {
@@ -503,11 +796,13 @@ async function loadBestSellingBooks() {
         }
 
         if (books.length === 0) {
-            message.textContent = "No sales found for the selected filters.";
+            message.textContent =
+                "No sales found for the selected filters.";
             return;
         }
 
         const labels = books.map(book => book.title);
+
         const values = books.map(book => {
             if (sortBy === "revenue") {
                 return Number(book.total_revenue ?? 0);
@@ -527,12 +822,14 @@ async function loadBestSellingBooks() {
 
                 data: {
                     labels,
+
                     datasets: [{
                         label: sortBy === "revenue"
                             ? "Revenue (₦)"
                             : sortBy === "profit"
                                 ? "Gross Profit (₦)"
                                 : "Copies Sold",
+
                         data: values,
                         backgroundColor: "#7c3aed",
                         borderRadius: 5
@@ -553,18 +850,21 @@ async function loadBestSellingBooks() {
                             callbacks: {
                                 label: context => {
                                     const book = books[context.dataIndex];
-                                    const category = book.category || "Uncategorized";
+                                    const category =
+                                        book.category || "Uncategorized";
 
                                     let valueLabel;
 
                                     if (sortBy === "revenue") {
-                                        valueLabel = 
+                                        valueLabel =
                                             `Revenue: ${formatCurrency(context.parsed.x)}`;
+
                                     } else if (sortBy === "profit") {
-                                        valueLabel = 
+                                        valueLabel =
                                             `Gross Profit: ${formatCurrency(context.parsed.x)}`;
+
                                     } else {
-                                        valueLabel = 
+                                        valueLabel =
                                             `Copies sold: ${Number(context.parsed.x).toLocaleString("en-NG")}`;
                                     }
 
@@ -580,9 +880,13 @@ async function loadBestSellingBooks() {
                     scales: {
                         x: {
                             beginAtZero: true,
+
                             ticks: {
                                 callback: value => {
-                                    if (sortBy === "revenue" || sortBy === "profit") {
+                                    if (
+                                        sortBy === "revenue" ||
+                                        sortBy === "profit"
+                                    ) {
                                         return `₦${Number(value).toLocaleString("en-NG")}`;
                                     }
 
@@ -597,7 +901,9 @@ async function loadBestSellingBooks() {
 
     } catch (error) {
         console.error("Failed to load best-selling books:", error);
-        message.textContent = "Unable to load the best-selling books report.";
+
+        message.textContent =
+            "Unable to load the best-selling books report.";
     }
 }
 
@@ -605,20 +911,28 @@ document.getElementById("applyFilters").addEventListener(
     "click",
     loadBestSellingBooks
 );
-document.getElementById("clearFilters").addEventListener("click", () => {
-    document.getElementById("startDate").value = "";
-    document.getElementById("endDate").value = "";
-    document.getElementById("bookLimit").value = "10";
 
+document.getElementById("clearFilters").addEventListener(
+    "click",
+    () => {
+        document.getElementById("startDate").value = "";
+        document.getElementById("endDate").value = "";
+        document.getElementById("bookLimit").value = "10";
 
-    loadBestSellingBooks();
-});
+        loadBestSellingBooks();
+    }
+);
+
 document.getElementById("bookSort").addEventListener(
-    "change", 
+    "change",
     loadBestSellingBooks
 );
 
-// Start loading the summary
+
+// --------------------------------------------------
+// Initial loading
+// --------------------------------------------------
+
 if (isAdmin || isStorekeeper) {
     loadStockReport();
 }
