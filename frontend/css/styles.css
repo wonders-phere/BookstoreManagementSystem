@@ -1,0 +1,1791 @@
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f4f6f8;
+    min-height: 100vh;
+}
+
+.login-container {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 420px;
+    background: white;
+    padding: 40px;
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.login-card h1 {
+    text-align: center;
+    font-size: 24px;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    text-align: center;
+    color: #666;
+    margin-bottom: 30px;
+}
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: bold;
+}
+
+.form-group input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 16px;
+}
+
+.form-group input:focus {
+    outline: none;
+    border-color: #333;
+}
+
+.login-button {
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 6px;
+    background: #222;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.login-button:hover {
+    background: #444;
+}
+
+.login-message {
+    margin-top: 15px;
+    text-align: center;
+    min-height: 20px;
+}
+
+ /* Dashboard layout */
+.dashboard-layout {
+    min-height: 100vh;
+    display: flex;
+}
+
+.sidebar {
+    width: 240px;
+    background: #222;
+    color: white;
+    padding: 25px 20px;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar h2 {
+    margin-bottom: 30px;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sidebar nav a {
+    color: white;
+    text-decoration: none;
+    padding: 10px;
+    border-radius: 5px;
+}
+
+.sidebar nav a:hover {
+    background: #444;
+}
+
+.sidebar button {
+    margin-top: auto;
+    padding: 10px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.dashboard-main {
+    flex: 1;
+    background: #f4f6f8;
+}
+
+.dashboard-header {
+    background: white;
+    padding: 25px 30px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #ddd;
+}
+
+.dashboard-header h1 {
+    margin-bottom: 5px;
+}
+
+.dashboard-header p {
+    color: #666;
+}
+
+#userRole {
+    font-weight: bold;
+}
+
+.dashboard-content {
+    padding: 30px;
+}
+
+.dashboard-card {
+    background: white;
+    padding: 25px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Dashboard Card Styling */
+.dashboard-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    margin-top: 25px;
+}
+
+.stat-card {
+    background: white;
+    padding: 25px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.stat-card h3 {
+    margin-bottom: 10px;
+    color: #666;
+    font-size: 16px;
+}
+
+.stat-card p {
+    font-size: 28px;
+    font-weight: bold;
+}
+
+/* Books table styling */
+.books-table-container {
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.books-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.books-table th,
+.books-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.books-table th {
+    background: #f4f6f8;
+    font-weight: bold;
+}
+
+.books-table tbody tr:hover {
+    background: #f9f9f9;
+}
+
+/* Search box styling*/
+.book-search {
+    margin-top: 20px;
+    margin-bottom: 15px;
+}
+
+.book-search input {
+    width: 100%;
+    max-width: 500px;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 16px;
+}
+
+.book-search input:focus {
+    outline: none;
+    border-color: #333;
+}
+
+/* Add Book*/
+.book-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+}
+
+.book-header h2 {
+    margin: 0;
+}
+
+#bookManagement {
+    margin: 0;
+}
+
+#showAddBookButton {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 6px;
+    background: #222;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+#showAddBookButton:hover {
+    background: #444;
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.modal-content {
+    width: 100%;
+    max-width: 500px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: white;
+    padding: 30px;
+    border-radius: 10px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.modal-content h2 {
+    margin-bottom: 20px;
+}
+
+.modal-content button {
+    padding: 10px 18px;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-right: 10px;
+}
+
+.modal-content button[type="submit"] {
+    background: #222;
+    color: white;
+}
+
+.modal-content button[type="submit"]:hover {
+    background: #444;
+}
+
+.modal-content button[type="button"] {
+    background: #e5e5e5;
+    color: #333;
+}
+
+.modal-content button[type="button"]:hover {
+    background: #d5d5d5;
+}
+
+.modal-content .form-group {
+    margin-bottom: 16px;
+}
+
+.modal-content .form-group label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+.modal-content .form-group input {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 15px;
+}
+
+.modal-content .form-group input:focus {
+    outline: none;
+    border-color: #222;
+}
+
+/*Activity page buttons*/
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.activity-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.activity-filter-group label {
+    font-weight: 600;
+}
+
+.activity-filter-group select,
+.activity-filter-group input {
+    padding: 8px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.secondary-button {
+    padding: 8px 14px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.secondary-button:hover {
+    background: #f5f5f5;
+}
+
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+    margin-bottom: 24px;
+    padding: 16px;
+    background: #f8f9fa;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.activity-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.activity-filter-group label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+
+.activity-filter-group select,
+.activity-filter-group input {
+    min-width: 160px;
+    padding: 9px 10px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+}
+
+.activity-filter-group select:focus,
+.activity-filter-group input:focus {
+    outline: none;
+    border-color: #555;
+}
+
+.secondary-button {
+    padding: 9px 14px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.secondary-button:hover {
+    background: #f1f1f1;
+}
+
+
+
+/* Sales page*/
+.sales-section {
+    width: 90%;
+    max-width: 1200px;
+    margin: 30px auto;
+}
+
+.sales-section h2 {
+    margin-bottom: 20px;
+}
+
+#bookSearch {
+    width: 100%;
+    max-width: 500px;
+    padding: 10px;
+    margin-bottom: 25px;
+}
+
+/* Available books */
+#booksContainer {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 20px;
+}
+
+.book-card {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 20px;
+    background: #fff;
+}
+
+.book-card h3 {
+    margin-top: 0;
+}
+
+.book-card button {
+    margin-top: 10px;
+}
+
+
+/* Current sale */
+#cartContainer {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.cart-item {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 15px;
+    background: #fff;
+}
+
+.cart-item h3 {
+    margin-top: 0;
+}
+
+.cart-item button {
+    margin-right: 8px;
+}
+
+
+/* Total */
+#saleTotal {
+    margin-top: 25px;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+
+/* Complete sale */
+#completeSaleButton {
+    margin-top: 15px;
+    padding: 10px 20px;
+}
+
+/* Hover Effect */
+.book-card {
+    position: relative;
+}
+
+.book-tooltip {
+    display: none;
+    position: fixed;
+    width: 220px;
+    padding: 12px;
+    background: #ffffff;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    z-index: 1000;
+    pointer-events: none;
+}
+
+.book-tooltip p {
+    margin: 4px 0;
+}
+
+.book-card.show-tooltip .book-tooltip {
+    display: block;
+}
+
+
+
+/* Sales cart table */
+.cart-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.cart-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+}
+
+.cart-table th,
+.cart-table td {
+    padding: 12px 15px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.cart-table th {
+    background: #f3f4f6;
+    font-weight: 600;
+}
+
+.cart-table tbody tr:hover {
+    background: #fafafa;
+}
+
+.quantity-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.quantity-controls button {
+    min-width: 30px;
+    padding: 5px 9px;
+}
+
+.remove-item {
+    color: #b42318;
+}
+
+
+/* Sales Confirmation Window */
+#saleConfirmationDialog {
+    width: min(90%, 450px);
+    border: none;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+
+#saleConfirmationDialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+#confirmationItems {
+    margin: 20px 0;
+}
+
+#confirmationItems li {
+    margin-bottom: 10px;
+}
+
+.confirmation-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+}
+
+#confirmationMessage {
+    color: #b42318;
+}
+
+/* Confirmation window at center */
+#saleConfirmationDialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    width: min(90%, 480px);
+    max-height: 80vh;
+    overflow-y: auto;
+    border: none;
+    border-radius: 10px;
+    padding: 24px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+}
+
+#saleConfirmationDialog::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+/* Confirmation window table styling */
+
+.confirmation-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 16px;
+}
+
+.confirmation-table th,
+.confirmation-table td {
+    padding: 10px 8px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.confirmation-table th:last-child,
+.confirmation-table td:last-child {
+    text-align: center;
+    width: 90px;
+}
+
+.confirmation-table th {
+    background: #f3f4f6;
+}
+
+/* Out of stock for a book card*/
+.out-of-stock {
+    color: #b42318;
+}
+
+/* Low stock warning on book cards*/
+.low-stock {
+    color: #b54708;
+    font-weight: 600;
+}
+
+/* Style activity page for multiple sales*/
+.sale-book-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 5px 0;
+    border-bottom: 1px solid #eee;
+}
+
+.sale-book-item:last-child {
+    border-bottom: none;
+}
+
+/* Notification Page*/
+
+.dashboard-container {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sidebar {
+    flex: 0 0 240px;
+    width: 240px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar nav {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#logout-button {
+    margin-top: auto;
+    padding: 12px;
+    cursor: pointer;
+}
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: 30px;
+    box-sizing: border-box;
+}
+
+.notification-card {
+    padding: 18px;
+    margin-bottom: 15px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: white;
+}
+
+.notification-card.unread {
+    border-left: 4px solid #2563eb;
+}
+
+.notification-message {
+    margin-top: 0;
+}
+
+.notification-date,
+.notification-status {
+    display: block;
+    margin: 10px 0;
+    color: #666;
+}
+
+.notification-card button {
+    padding: 8px 12px;
+    cursor: pointer;
+}
+
+@media (max-width: 700px) {
+    .dashboard-container {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        flex-basis: auto;
+    }
+
+    .main-content {
+        padding: 20px;
+    }
+}
+
+/* Notification page styling*/
+
+.notifications-section {
+    max-width: 1000px;
+    margin: 25px auto;
+}
+
+.notifications-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+#unread-count {
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: #e8efff;
+    color: #2454a6;
+    font-size: 14px;
+}
+
+.notification-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    padding: 18px;
+    margin-bottom: 14px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.notification-card.unread {
+    border-left: 4px solid #2454a6;
+    background: #f7f9ff;
+}
+
+.notification-details {
+    flex: 1;
+    min-width: 0;
+}
+
+.notification-message {
+    margin: 0 0 10px;
+    overflow-wrap: anywhere;
+}
+
+.notification-date,
+.notification-status {
+    color: #666;
+    font-size: 13px;
+}
+
+.notification-card button {
+    padding: 9px 13px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+.notification-card button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+@media (max-width: 600px) {
+    .notification-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .notifications-toolbar {
+        align-items: flex-start;
+    }
+}
+
+
+/* Reports page */
+
+/*Cashier-only reports page*/
+/* Daily Sales Report Table */
+#dailySalesReportTable {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+    background: #ffffff;
+    font-size: 14px;
+}
+
+#dailySalesReportTable th,
+#dailySalesReportTable td {
+    padding: 14px 16px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+}
+
+#dailySalesReportTable thead {
+    background: #f1f5f9;
+}
+
+#dailySalesReportTable thead th {
+    color: #1e293b;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#dailySalesReportTable tbody tr:hover {
+    background: #f8fafc;
+}
+
+#dailySalesReportTable tbody td {
+    color: #334155;
+}
+
+#dailySalesReportTable tfoot {
+    background: #f1f5f9;
+    font-weight: 700;
+}
+
+#dailySalesReportTable tfoot th {
+    color: #0f172a;
+    border-top: 2px solid #cbd5e1;
+}
+
+#dailySalesReportTable th:nth-child(n+2),
+#dailySalesReportTable td:nth-child(n+2) {
+    text-align: right;
+}
+
+/* Allow horizontal scrolling on smaller screens */
+#dailySalesReconciliationSection .table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 15px;
+}
+
+#dailySalesReportTable {
+    min-width: 650px;
+}
+
+/*Storekeeper and Admin*/
+/* Stock Status Report */
+#stockReportSection .table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 18px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+}
+
+#stockReportSection table {
+    width: 100%;
+    min-width: 580px;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+#stockReportSection thead {
+    background: #f8fafc;
+}
+
+#stockReportSection th {
+    padding: 15px 18px;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid #e2e8f0;
+    white-space: nowrap;
+}
+
+#stockReportSection td {
+    padding: 15px 18px;
+    color: #334155;
+    font-size: 14px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+#stockReportSection tbody tr:last-child td {
+    border-bottom: none;
+}
+
+#stockReportSection tbody tr:hover {
+    background: #f8fafc;
+}
+
+#stockReportSection th:nth-child(2),
+#stockReportSection th:nth-child(3),
+#stockReportSection td:nth-child(2),
+#stockReportSection td:nth-child(3) {
+    text-align: center;
+}
+
+#stockReportSection td:first-child {
+    font-weight: 500;
+    color: #0f172a;
+}
+
+#stockReportSection .stock-status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#stockReportSection .stock-status.low {
+    color: #92400e;
+    background: #fef3c7;
+}
+
+#stockReportSection .stock-status.out {
+    color: #991b1b;
+    background: #fee2e2;
+}
+
+#stockReportSection #stockReportMessage {
+    margin: 8px 0 0;
+    color: #64748b;
+    font-size: 14px;
+}
+
+#stockReportSection #stockReportMessage:empty {
+    display: none;
+}
+
+#stockReportSection,
+#stockReportSection h2,
+#stockReportSection table,
+#stockReportSection th,
+#stockReportSection td {
+    font-family: inherit;
+}
+
+/*Admin only reports */
+#adminReports {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 24px;
+}
+
+.page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 20px 24px;
+}
+
+.page-header h1 {
+    margin: 0 0 8px;
+}
+
+.page-header p {
+    margin: 0;
+}
+
+.report-section {
+    margin: 0 0 28px;
+    padding: 24px;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.report-section h2 {
+    margin: 0 0 20px;
+    font-size: 1.25rem;
+}
+
+.report-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.report-card {
+    padding: 20px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    min-width: 0;
+}
+
+.report-card h3 {
+    margin: 0 0 14px;
+    color: #64748b;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.report-card p {
+    margin: 0;
+    color: #0f172a;
+    font-size: 1.5rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.chart-container {
+    position: relative;
+    width: 100%;
+    height: 320px;
+    margin-top: 20px;
+}
+
+.report-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 16px;
+}
+
+.report-filters > div {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.report-filters label,
+.report-section > label {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.report-filters input,
+.report-filters select {
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    font: inherit;
+}
+
+#applyFilters,
+#logoutButton {
+    min-height: 40px;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+#applyFilters {
+    background: #1d4ed8;
+    color: #ffffff;
+}
+
+#reportError {
+    color: #b91c1c;
+    margin: 16px 0;
+}
+
+#unknownCostNotice {
+    color: #92400e;
+    margin: 18px 0 0;
+    font-size: 0.9rem;
+}
+
+@media (max-width: 900px) {
+    .report-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    #adminReports {
+        padding: 12px;
+    }
+
+    .page-header {
+        padding: 16px;
+    }
+
+    .report-section {
+        padding: 16px;
+    }
+
+    .report-cards {
+        grid-template-columns: 1fr;
+    }
+
+    .chart-container {
+        height: 260px;
+    }
+
+    .report-filters,
+    .report-filters > div {
+        width: 100%;
+    }
+
+    .report-filters input,
+    .report-filters select,
+    #applyFilters {
+        width: 100%;
+    }
+}
+.app-container {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* Keep sidebar height fixed*/
+.app-container > .sidebar {
+    flex: 0 0 250px;
+    width: 250px;
+    min-height: 100vh;
+}
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+}
+
+.main-content > .page-header {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#adminReports {
+    width: 100%;
+    max-width: 1400px;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+    .app-container {
+        flex-direction: column;
+    }
+
+    .app-container > .sidebar {
+        width: 100%;
+        min-height: auto;
+        flex-basis: auto;
+    }
+}
+.app-container > .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 250px;
+    height: 100vh;
+    min-height: 100vh;
+    box-sizing: border-box;
+    overflow-y: auto;
+}
+
+.main-content {
+    margin-left: 250px;
+    width: calc(100% - 250px);
+    min-width: 0;
+    box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+    .app-container > .sidebar {
+        position: static;
+        width: 100%;
+        height: auto;
+        min-height: auto;
+    }
+
+    .main-content {
+        margin-left: 0;
+        width: 100%;
+    }
+}
+
+
+.report-search {
+    margin-bottom: 18px;
+}
+
+.report-search label,
+.report-search input {
+    display: block;
+}
+
+.report-search input {
+    width: 100%;
+    max-width: 420px;
+    box-sizing: border-box;
+    min-height: 40px;
+    margin-top: 7px;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.report-filters > div {
+    min-width: 150px;
+}
+
+.report-filters input[type="search"] {
+    min-width: 190px;
+}
+
+#categoryReportMessage,
+#bookReportMessage {
+    margin-top: 12px;
+    color: #64748b;
+}
+/*clear Filter button Styling - Admin Report*/
+
+#clearFilters {
+    padding: 10px 16px;
+    background-color: transparent;
+    color: #555;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+#clearFilters:hover {
+    background-color: #f1f1f1;
+    border-color: #999;
+}
+
+#clearFilters:active {
+    background-color: #e5e5e5;
+}
+
+/*User Management Page*/
+/* ==============================
+   USERS MANAGEMENT PAGE
+================================ */
+
+.users-content {
+    padding: 25px 0;
+}
+
+.users-section {
+    background: #ffffff;
+    padding: 25px;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.06);
+    overflow: hidden;
+}
+
+.users-section h2 {
+    margin: 0;
+    color: #222;
+    font-size: 22px;
+}
+
+.users-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 15px;
+    flex-wrap: wrap;
+    margin: 20px 0;
+}
+
+.users-toolbar button,
+.users-table button {
+    border: none;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+#showAddUserButton {
+    background: #222;
+    color: #fff;
+}
+
+#showAddUserButton:hover {
+    background: #444;
+}
+
+#refreshUsersButton {
+    background: #e9edf2;
+    color: #222;
+}
+
+#refreshUsersButton:hover {
+    background: #dce2e9;
+}
+
+#userSearch {
+    width: 100%;
+    max-width: 350px;
+    padding: 11px 13px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 14px;
+    outline: none;
+}
+
+#userSearch:focus {
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+/* Users table */
+
+.users-table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.users-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    white-space: nowrap;
+}
+
+.users-table thead {
+    background: #f1f4f8;
+}
+
+.users-table th,
+.users-table td {
+    padding: 14px 12px;
+    text-align: left;
+    border-bottom: 1px solid #e5e9ef;
+    font-size: 14px;
+}
+
+.users-table th {
+    color: #444;
+    font-weight: 600;
+}
+
+.users-table td {
+    color: #333;
+}
+
+.users-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+/* Table action buttons */
+
+.users-table button {
+    margin: 3px;
+    padding: 8px 10px;
+    background: #e9edf2;
+    color: #222;
+}
+
+.users-table button:hover {
+    background: #d6dde6;
+}
+
+.users-table button[data-action="delete"] {
+    background: #fde8e7;
+    color: #b42318;
+}
+
+.users-table button[data-action="delete"]:hover {
+    background: #fbd0cd;
+}
+
+.users-table button[data-action="reset"] {
+    background: #fff2d6;
+    color: #805b00;
+}
+
+.users-table button[data-action="reset"]:hover {
+    background: #ffe5aa;
+}
+
+/* Status and feedback messages */
+
+#usersMessage,
+#userFormMessage,
+#userActionMessage {
+    font-size: 14px;
+    margin: 12px 0;
+    color: #444;
+    overflow-wrap: anywhere;
+}
+
+/* Add/Edit modal form */
+
+#userForm {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+#userForm .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+#userForm label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+#userForm input,
+#userForm select {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 14px;
+    background: #fff;
+    box-sizing: border-box;
+}
+
+#userForm input:focus,
+#userForm select:focus {
+    outline: none;
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+#userForm button:disabled,
+#confirmUserActionButton:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Modal buttons */
+
+.user-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 10px;
+    flex-wrap: wrap;
+}
+
+#saveUserButton,
+#confirmUserActionButton {
+    background: #222;
+    color: #fff;
+}
+
+#saveUserButton:hover,
+#confirmUserActionButton:hover {
+    background: #444;
+}
+
+#cancelUserButton,
+#cancelUserActionButton {
+    background: #e9edf2;
+    color: #222;
+}
+
+#cancelUserButton:hover,
+#cancelUserActionButton:hover {
+    background: #d6dde6;
+}
+
+#userActionDescription {
+    color: #444;
+    line-height: 1.6;
+    margin: 15px 0;
+}
+
+/* Responsive layout */
+
+@media (max-width: 768px) {
+    .users-content {
+        padding: 15px 0;
+    }
+
+    .users-section {
+        padding: 16px;
+    }
+
+    .users-toolbar {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #userSearch {
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .users-table th,
+    .users-table td {
+        padding: 11px 9px;
+    }
+
+    .modal-content {
+        width: 100%;
+        max-width: 420px;
+        padding: 20px;
+        box-sizing: border-box;
+    }
+}
+
+/* Change password*/
+
+/* Change Password Page */
+
+.change-password-page {
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 24px;
+    box-sizing: border-box;
+    background: #f4f6f8;
+}
+
+.change-password-container {
+    width: 100%;
+    max-width: 460px;
+}
+
+.change-password-card {
+    background: #fff;
+    padding: 32px;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+}
+
+.change-password-card h1 {
+    margin: 0 0 12px;
+    color: #222;
+    font-size: 26px;
+}
+
+.change-password-card > p {
+    color: #666;
+    line-height: 1.6;
+    margin-bottom: 25px;
+}
+
+.change-password-card .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 18px;
+}
+
+.change-password-card label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #333;
+}
+
+.change-password-card input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid #d5dbe2;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+.change-password-card input:focus {
+    outline: none;
+    border-color: #4a6fa5;
+    box-shadow: 0 0 0 3px rgba(74, 111, 165, 0.12);
+}
+
+#changePasswordButton {
+    width: 100%;
+    padding: 13px;
+    background: #222;
+    color: #fff;
+    border: none;
+    border-radius: 7px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#changePasswordButton:hover {
+    background: #444;
+}
+
+#changePasswordButton:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+#changePasswordMessage {
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+    .change-password-card {
+        padding: 24px 20px;
+    }
+
+    .change-password-card h1 {
+        font-size: 23px;
+    }
+}
+
+/* Center align 'actios' in the actions column*/
+.users-table th:last-child,
+.users-table td:last-child {
+    text-align: center;
+}
+
+/*Search bar and drop down button on Users page*/
+.users-toolbar {
+    display: flex;
+    align-items: end;
+    gap: 20px;
+    margin: 20px 0 28px;
+    flex-wrap: wrap;
+}
+
+.users-search {
+    flex: 1;
+    min-width: 240px;
+}
+
+.users-filter {
+    width: 220px;
+    min-width: 190px;
+}
+
+.users-search label,
+.users-filter label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #374151;
+}
+
+.users-search input,
+.users-filter select {
+    box-sizing: border-box;
+    width: 100%;
+    height: 46px;
+    padding: 0 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    background-color: #fff;
+    color: #1f2937;
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.users-search input:focus,
+.users-filter select:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+@media (max-width: 600px) {
+    .users-toolbar {
+        align-items: stretch;
+        gap: 14px;
+    }
+
+    .users-search,
+    .users-filter {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+/*Settings page Styling*/
+
+/* Settings page */
+.settings-section {
+    max-width: 700px;
+}
+
+.settings-section > p {
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.setting-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 24px 0;
+    max-width: 320px;
+}
+
+.setting-field label {
+    font-weight: 600;
+}
+
+.setting-field input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font: inherit;
+    box-sizing: border-box;
+}
+
+.setting-field small {
+    color: #64748b;
+    line-height: 1.5;
+}
+
+#settingsMessage {
+    margin-top: 16px;
+    font-size: 14px;
+}
