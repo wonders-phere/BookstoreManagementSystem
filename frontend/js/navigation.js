@@ -29,6 +29,7 @@ function setupNavigation() {
 
         navigation.innerHTML = commonLinks + `
             <a href="sales.html">Sales</a>
+            <a href="reports.html">Reports</a>
         `;
 
     } else if (role === "storekeeper") {
