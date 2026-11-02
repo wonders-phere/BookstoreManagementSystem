@@ -5,38 +5,31 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Admin Reports | Bookstore Management System</title>
+    <title>Reports | Bookstore Management</title>
 
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/reports.css">
 </head>
 
 <body>
 
-    <div class="app-container">
+    <div class="page-layout">
 
-        <!-- Sidebar -->
         <aside class="sidebar">
             <h2>Bookstore</h2>
-
             <nav id="navigation"></nav>
-
-            <button id="logoutButton" type="button">
-                Logout
-            </button>
         </aside>
 
-        <!-- Main page content -->
-        <div class="main-content">
+        <main class="page-main reports-main">
 
-            <!-- Page header -->
-            <header class="page-header">
+            <header class="dashboard-header">
                 <div>
-                    <h1>Business Reports</h1>
-                    <p id="welcomeMessage">Admin Reports</p>
+                    <h1>Reports</h1>
+                    <p id="welcomeMessage">View bookstore performance and stock reports.</p>
                 </div>
             </header>
 
-            <main id="reportsContainer">
+            <div id="reportsContainer" class="dashboard-content">
 
                 <!-- Stock Status Report -->
                 <section class="report-section" id="stockReportSection">
@@ -53,6 +46,7 @@
                                     <th>Status</th>
                                 </tr>
                             </thead>
+
                             <tbody id="stockReportTableBody">
                                 <tr>
                                     <td colspan="4">Loading stock report...</td>
@@ -62,7 +56,12 @@
                     </div>
                 </section>
 
-                <section class="report-section" id="dailySalesReconciliationSection" hidden>
+                <!-- Daily Sales Reconciliation -->
+                <section
+                    class="report-section"
+                    id="dailySalesReconciliationSection"
+                    hidden
+                >
                     <h2>Daily Sales Report</h2>
 
                     <p id="dailySalesReportStatus" role="status">
@@ -94,21 +93,37 @@
                     </div>
                 </section>
 
-                <!-- Sales summary -->
-                <section class="report-section">
+                <!-- Sales Summary -->
+                <section class="report-section" id="salesSummarySection">
                     <h2>Sales Summary</h2>
 
+                    <div class="report-filters sales-summary-filters">
+                        <div>
+                            <label for="salesStartDate">Start date</label>
+                            <input type="date" id="salesStartDate">
+                        </div>
+
+                        <div>
+                            <label for="salesEndDate">End date</label>
+                            <input type="date" id="salesEndDate">
+                        </div>
+
+                        <button id="applySalesFilters" type="button">
+                            Apply Filters
+                        </button>
+
+                        <button
+                            id="clearSalesFilters"
+                            type="button"
+                            class="btn-secondary"
+                        >
+                            Reset Dates
+                        </button>
+                    </div>
+
+                    <p id="salesSummaryStatus" role="status"></p>
+
                     <div class="report-cards">
-                        <article class="report-card">
-                            <h3>Total Transactions</h3>
-                            <p id="transactionCount">—</p>
-                        </article>
-
-                        <article class="report-card">
-                            <h3>Copies Sold</h3>
-                            <p id="copiesSold">—</p>
-                        </article>
-
                         <article class="report-card">
                             <h3>Total Revenue</h3>
                             <p id="totalRevenue">—</p>
@@ -119,21 +134,61 @@
                             <p id="grossProfit">—</p>
                         </article>
                     </div>
-
-                    <p id="unknownCostNotice"></p>
                 </section>
 
-                <!-- Daily sales charts -->
-                <section class="report-section">
+                <!-- Daily Sales Performance -->
+                <section class="report-section" id="salesPerformanceSection">
                     <h2>Daily Sales Performance</h2>
 
-                    <div class="chart-container">
-                        <canvas id="salesPerformanceChart"></canvas>
+                    <!-- Desktop charts -->
+                    <div class="sales-charts-desktop">
+                        <div class="sales-chart-panel">
+                            <h3>Revenue</h3>
+                            <div class="chart-container">
+                                <canvas id="revenueChart"></canvas>
+                            </div>
+                        </div>
+
+                        <div class="sales-chart-panel">
+                            <h3>Gross Profit</h3>
+                            <div class="chart-container">
+                                <canvas id="profitChart"></canvas>
+                            </div>
+                        </div>
                     </div>
+
+                    <!-- Mobile chart -->
+                    <div class="sales-charts-mobile">
+                        <div class="chart-toggle" role="group" aria-label="Select chart">
+                            <button
+                                type="button"
+                                class="chart-toggle-btn active"
+                                data-chart="revenue"
+                                aria-pressed="true"
+                            >
+                                Revenue
+                            </button>
+
+                            <button
+                                type="button"
+                                class="chart-toggle-btn"
+                                data-chart="profit"
+                                aria-pressed="false"
+                            >
+                                Gross Profit
+                            </button>
+                        </div>
+
+                        <div class="chart-container">
+                            <canvas id="mobileSalesChart"></canvas>
+                        </div>
+                    </div>
+
+                    <p id="salesChartMessage" role="status"></p>
                 </section>
 
-                <!-- Category performance -->
-                <section class="report-section">
+                <!-- Category Performance -->
+                <section class="report-section" id="categoryReportSection">
                     <h2>Best-Selling Categories</h2>
 
                     <label for="categorySort">Sort categories by:</label>
@@ -149,11 +204,12 @@
                     </div>
                 </section>
 
-                <!-- Book performance -->
-                <section class="report-section">
+                <!-- Book Performance -->
+                <section class="report-section" id="bookReportSection">
                     <h2>Best-Selling Books</h2>
 
-                    <div class="report-filters">                        
+                    <div class="report-filters">
+
                         <div>
                             <label for="startDate">Start date</label>
                             <input type="date" id="startDate">
@@ -189,7 +245,11 @@
                             Apply Filters
                         </button>
 
-                        <button id="clearFilters" type="button" class="btn-secondary">
+                        <button
+                            id="clearFilters"
+                            type="button"
+                            class="btn-secondary"
+                        >
                             Clear Filters
                         </button>
                     </div>
@@ -203,9 +263,8 @@
 
                 <p id="reportError" role="alert"></p>
 
-            </main>
-        </div>
-
+            </div>
+        </main>
     </div>
 
     <script src="js/navigation.js"></script>
