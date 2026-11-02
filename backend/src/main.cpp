@@ -5760,11 +5760,11 @@ int main()
 
         mysql_stmt_close(stmt);
 
-        return crow::response(
-            201,
-            "User created successfully. "
-            "Initial password: username followed by 123!"
-        );
+        crow::json::wvalue response;
+        response["message"] = "User created successfully.";
+        response["initial_password"] = password;
+
+        return crow::response(201, response);
     });
 
 
@@ -6168,7 +6168,18 @@ int main()
         std::string initial_password = username + "123!";
         std::string password_hash = hashPassword(initial_password);
 
-        // Update the password and require a change on next login.
+        if (password_hash.empty())
+        {
+            return crow::response(500, "Failed to hash initial password");
+        }
+
+        // Start transaction.
+        if (mysql_query(connection, "START TRANSACTION") != 0)
+        {
+            return crow::response(500, "Failed to start password reset transaction");
+        }
+
+        // Update password and require a change on next login.
         const char* update_query =
             "UPDATE users SET password_hash = ?, "
             "must_change_password = TRUE WHERE user_id = ?";
@@ -6177,15 +6188,18 @@ int main()
 
         if (update_stmt == nullptr)
         {
-            return crow::response(500, "Database statement initialization failed");
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to initialize password update");
         }
 
         if (mysql_stmt_prepare(
-            update_stmt, update_query,
+            update_stmt,
+            update_query,
             static_cast<unsigned long>(strlen(update_query))) != 0)
         {
             mysql_stmt_close(update_stmt);
-            return crow::response(500, "Database query preparation failed");
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare password update");
         }
 
         unsigned long hash_length =
@@ -6204,13 +6218,20 @@ int main()
         if (mysql_stmt_bind_param(update_stmt, update_input) != 0 ||
             mysql_stmt_execute(update_stmt) != 0)
         {
+            std::cerr << "Password update error: "
+                    << mysql_stmt_error(update_stmt)
+                    << std::endl;
+
             mysql_stmt_close(update_stmt);
+            mysql_query(connection, "ROLLBACK");
+
             return crow::response(500, "Failed to reset password");
         }
 
         mysql_stmt_close(update_stmt);
 
-        // Invalidate all existing sessions for this user.
+
+        // Revoke all existing sessions belonging to the target user.
         const char* delete_query =
             "DELETE FROM sessions WHERE user_id = ?";
 
@@ -6218,32 +6239,54 @@ int main()
 
         if (delete_stmt == nullptr)
         {
-            return crow::response(500, "Password reset, but session invalidation failed");
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to initialize session revocation");
         }
 
         if (mysql_stmt_prepare(
-            delete_stmt, delete_query,
+            delete_stmt,
+            delete_query,
             static_cast<unsigned long>(strlen(delete_query))) != 0)
         {
             mysql_stmt_close(delete_stmt);
-            return crow::response(500, "Password reset, but session invalidation failed");
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare session revocation");
         }
 
         MYSQL_BIND delete_input[1]{};
+
         delete_input[0].buffer_type = MYSQL_TYPE_LONG;
         delete_input[0].buffer = &target_user_id;
 
         if (mysql_stmt_bind_param(delete_stmt, delete_input) != 0 ||
             mysql_stmt_execute(delete_stmt) != 0)
         {
+            std::cerr << "Session revocation error: "
+                    << mysql_stmt_error(delete_stmt)
+                    << std::endl;
+
             mysql_stmt_close(delete_stmt);
-            return crow::response(500, "Password reset, but session invalidation failed");
+            mysql_query(connection, "ROLLBACK");
+
+            return crow::response(500, "Failed to revoke user sessions");
         }
 
         mysql_stmt_close(delete_stmt);
 
+
+        // Commit both operations.
+        if (mysql_query(connection, "COMMIT") != 0)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to complete password reset");
+        }
+
+
+        // Return the temporary password only after successful commit.
         crow::json::wvalue response;
+
         response["message"] = "Password reset successfully";
+        response["initial_password"] = initial_password;
         response["must_change_password"] = true;
         response["sessions_revoked"] = true;
         response["action_required"] = "login_again";
