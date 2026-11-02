@@ -8,11 +8,12 @@
     <title>Activity - Bookstore</title>
 
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/activity.css">
 </head>
 
 <body>
 
-    <div class="dashboard-layout">
+    <div class="page-layout">
 
         <aside class="sidebar">
 
@@ -20,24 +21,22 @@
 
             <nav id="navigation"></nav>
 
-            <button id="logoutButton">
+            <button id="logoutButton" type="button">
                 Logout
             </button>
 
         </aside>
 
-        <main class="dashboard-main">
+        <main class="page-main">
 
             <header class="dashboard-header">
 
                 <div>
-
                     <h1>Activity Logs</h1>
 
                     <p>
                         View staff activity within the bookstore system.
                     </p>
-
                 </div>
 
             </header>
@@ -48,7 +47,7 @@
 
                     <h2>System Activity</h2>
 
-                    <p id="activityMessage"></p>
+                    <p id="activityMessage" aria-live="polite"></p>
 
                     <div class="activity-filters">
 
@@ -76,7 +75,7 @@
                             <input type="date" id="endDate">
                         </div>
 
-                        <button id="clearFilters" class="secondary-button">
+                        <button id="clearFilters" class="secondary-button" type="button">
                             Clear Filters
                         </button>
 
@@ -87,14 +86,12 @@
                         <table class="books-table">
 
                             <thead>
-
                                 <tr>
                                     <th>Username</th>
                                     <th>Book</th>
                                     <th>Activity</th>
-                                    <th>Date & Time</th>
+                                    <th>Date &amp; Time</th>
                                 </tr>
-
                             </thead>
 
                             <tbody id="activityTableBody"></tbody>
@@ -115,5 +112,4 @@
     <script src="js/activity.js"></script>
 
 </body>
-
 </html>
