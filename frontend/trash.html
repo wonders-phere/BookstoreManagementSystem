@@ -8,11 +8,12 @@
     <title>Trash - Bookstore</title>
 
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/trash.css">
 </head>
 
 <body>
 
-    <div class="dashboard-layout">
+    <div class="page-layout">
 
         <aside class="sidebar">
 
@@ -20,24 +21,15 @@
 
             <nav id="navigation"></nav>
 
-            <button id="logoutButton">
-                Logout
-            </button>
-
         </aside>
 
-        <main class="dashboard-main">
+        <main class="page-main">
 
             <header class="dashboard-header">
 
                 <div>
-
                     <h1>Trash</h1>
-
-                    <p>
-                        View and manage deleted books.
-                    </p>
-
+                    <p>View and manage deleted books.</p>
                 </div>
 
             </header>
@@ -55,7 +47,6 @@
                         <table class="books-table">
 
                             <thead>
-
                                 <tr>
                                     <th>Title</th>
                                     <th>Author</th>
@@ -65,7 +56,6 @@
                                     <th>Quantity</th>
                                     <th>Actions</th>
                                 </tr>
-
                             </thead>
 
                             <tbody id="trashTableBody"></tbody>
@@ -82,9 +72,49 @@
 
     </div>
 
+    <!-- Trash Modal -->
+    <div id="trashModal" class="trash-modal hidden">
+
+        <div class="trash-modal-content">
+
+            <h2 id="trashModalTitle">Confirmation</h2>
+
+            <p id="trashModalMessage"></p>
+
+            <div class="trash-modal-actions">
+
+                <button
+                    id="trashModalCancel"
+                    class="modal-cancel-button"
+                    type="button"
+                >
+                    Cancel
+                </button>
+
+                <button
+                    id="trashModalConfirm"
+                    class="modal-confirm-button"
+                    type="button"
+                >
+                    Confirm
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Toast Notification -->
+    <div
+        id="trashToast"
+        class="trash-toast"
+        role="status"
+        aria-live="polite"
+    ></div>
+
     <script src="js/navigation.js"></script>
     <script src="js/trash.js"></script>
 
 </body>
-
 </html>
