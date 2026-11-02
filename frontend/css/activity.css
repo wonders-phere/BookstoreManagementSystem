@@ -1,0 +1,157 @@
+/* Activity filters */
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 16px;
+    margin: 24px 0;
+    padding: 16px;
+    background: #f8f9fa;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+}
+
+.activity-filter-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.activity-filter-group label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.activity-filter-group select,
+.activity-filter-group input {
+    min-width: 160px;
+    padding: 9px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: white;
+    font: inherit;
+}
+
+.activity-filter-group select:focus,
+.activity-filter-group input:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+/* Clear filters button */
+.secondary-button {
+    padding: 9px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: white;
+    color: var(--color-text);
+    font: inherit;
+    transition: background 0.2s ease;
+}
+
+.secondary-button:hover {
+    background: #f1f1f1;
+}
+
+.secondary-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Activity message */
+#activityMessage {
+    margin: 12px 0;
+    color: var(--color-muted);
+}
+
+/* Grouped sale details */
+.sale-book-item {
+    margin-bottom: 4px;
+}
+
+.sale-book-item:last-child {
+    margin-bottom: 0;
+}
+
+/* Responsive filters */
+@media (max-width: 900px) {
+    .activity-filters {
+        gap: 14px;
+    }
+
+    .activity-filter-group {
+        flex: 1 1 180px;
+    }
+
+    .activity-filter-group select,
+    .activity-filter-group input {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 600px) {
+    .activity-filters {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .activity-filter-group {
+        width: 100%;
+    }
+
+    .secondary-button {
+        width: 100%;
+    }
+}
+
+/* Activity table */
+.books-table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.books-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+}
+
+.books-table th,
+.books-table td {
+    padding: 14px 16px;
+    text-align: left;
+    border-bottom: 1px solid #e5e7eb;
+    vertical-align: top;
+}
+
+.books-table th {
+    background: #f8f9fa;
+    color: #333;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.books-table tbody tr:hover {
+    background: #fafafa;
+}
+
+.books-table td {
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.books-table .sale-book-item {
+    margin-bottom: 5px;
+}
+
+.books-table .sale-book-item:last-child {
+    margin-bottom: 0;
+}
+
+@media (max-width: 600px) {
+    .books-table {
+        min-width: 650px;
+    }
+}
