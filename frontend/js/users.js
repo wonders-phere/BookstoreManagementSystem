@@ -82,6 +82,7 @@ async function apiRequest(endpoint, options = {}) {
 
 // Load users
 async function loadUsers() {
+    usersMessage.classList.remove("users-message--password");
     usersMessage.textContent = "Loading users...";
 
     try {
@@ -123,7 +124,13 @@ function renderUsers() {
         ].join(" ").toLowerCase();
 
         return matchesStatus && searchableText.includes(searchTerm);
-    });
+    }).sort((a, b) =>
+        (a.full_name || "").localeCompare(
+            b.full_name || "",
+            undefined,
+            { sensitivity: "base" }
+        )
+    );
 
     usersTableBody.replaceChildren();
 
@@ -229,15 +236,18 @@ function createActionButton(label, action, user) {
 
 
 // Add user
-document.getElementById("showAddUserButton")
-    ?.addEventListener("click", openAddModal);
+const showAddUserButton = document.getElementById("showAddUserButton");
+
+showAddUserButton?.addEventListener("click", openAddModal);
 
 function openAddModal() {
     editingUserId = null;
     userForm.reset();
 
     userModalTitle.textContent = "Add User";
+    document.getElementById("saveUserButton").textContent = "Create User";
     userFormMessage.textContent = "";
+
     userModal.style.display = "flex";
 }
 
@@ -250,7 +260,9 @@ function openEditModal(user) {
     document.getElementById("phoneNumber").value = user.phone_number || "";
 
     userModalTitle.textContent = "Edit User";
+    document.getElementById("saveUserButton").textContent = "Save Changes";
     userFormMessage.textContent = "";
+
     userModal.style.display = "flex";
 }
 
@@ -259,6 +271,9 @@ function closeUserModal() {
     userForm.reset();
     userFormMessage.textContent = "";
     editingUserId = null;
+
+    document.getElementById("saveUserButton").disabled = false;
+    document.getElementById("saveUserButton").textContent = "Create User";
 }
 
 document.getElementById("cancelUserButton")
@@ -300,7 +315,7 @@ userForm.addEventListener("submit", async function (event) {
     userFormMessage.textContent = "Saving user...";
 
     try {
-        await apiRequest(endpoint, {
+        const result = await apiRequest(endpoint, {
             method,
             body: JSON.stringify(userData)
         });
@@ -308,9 +323,14 @@ userForm.addEventListener("submit", async function (event) {
         closeUserModal();
         await loadUsers();
 
-        usersMessage.textContent = isEditing
-            ? "User updated successfully."
-            : "User created successfully. The initial password is the username followed by 123! The user must change it at first login.";
+        if (isEditing) {
+            usersMessage.textContent = "User updated successfully.";
+        } else {
+            usersMessage.textContent =
+                `User created successfully. Temporary password: ${result.initial_password}`;
+
+            usersMessage.classList.add("users-message--password");
+        }
     } catch (error) {
         userFormMessage.textContent = error.message;
     } finally {
@@ -363,9 +383,10 @@ document.getElementById("confirmUserActionButton")
 
 // Reset a user's password
 async function resetUserPassword(user) {
-    await apiRequest(`/users/${user.user_id}/reset-password`, {
-        method: "POST"
-    });
+    const result = await apiRequest(
+        `/users/${user.user_id}/reset-password`,
+        { method: "POST" }
+    );
 
     if (String(user.user_id) === String(currentUserId)) {
         localStorage.clear();
@@ -374,7 +395,9 @@ async function resetUserPassword(user) {
     }
 
     usersMessage.textContent =
-        `Password reset for ${user.full_name}. They must log in again and change their password.`;
+        `Password reset for ${user.full_name}. ` +
+        `Temporary password: ${result.initial_password}. ` +
+        "They must log in again and change their password.";
 }
 
 
@@ -409,4 +432,3 @@ userStatusFilter.addEventListener("change", renderUsers);
 
 document.getElementById("refreshUsersButton")
     ?.addEventListener("click", loadUsers);
-

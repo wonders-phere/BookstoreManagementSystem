@@ -6,26 +6,23 @@
 
     <title>User Management | Bookstore Management System</title>
 
-    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/users.css">
 </head>
 
 <body>
 
-    <div class="app-container">
+    <div class="page-layout">
 
         <aside class="sidebar">
             <h2>Bookstore</h2>
 
             <nav id="navigation"></nav>
-
-            <button id="logoutButton" type="button">
-                Logout
-            </button>
         </aside>
 
-        <div class="main-content">
+        <div class="page-main">
 
-            <header class="page-header">
+            <header class="dashboard-header">
                 <div>
                     <h1>User Management</h1>
                     <p>Manage bookstore staff accounts and access.</p>
@@ -36,7 +33,7 @@
 
                 <section class="users-section">
 
-                    <div class="users-toolbar">
+                    <div class="users-heading">
                         <div>
                             <h2>Staff Accounts</h2>
                             <p>View and manage registered users.</p>
@@ -46,14 +43,13 @@
                             + Add User
                         </button>
                     </div>
-
                     <div class="users-toolbar">
                         <div class="users-search">
                             <label for="userSearch">Search users</label>
                             <input
                                 type="text"
                                 id="userSearch"
-                                placeholder="Search by name or username or role "
+                                placeholder="Search by name or username or role"
                             >
                         </div>
 
