@@ -1,0 +1,200 @@
+/* Status message */
+#trashMessage {
+    margin: 15px 0;
+    color: var(--color-muted);
+    font-size: 14px;
+}
+
+/* Deleted books table */
+.books-table-container {
+    width: 100%;
+    overflow-x: auto;
+    margin-top: 20px;
+}
+
+.books-table {
+    width: 100%;
+    border-collapse: collapse;
+    white-space: nowrap;
+}
+
+.books-table th,
+.books-table td {
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--color-border);
+    text-align: left;
+}
+
+.books-table th {
+    background: #f4f6f8;
+    font-weight: bold;
+}
+
+.books-table tbody tr:hover {
+    background: #f9fafb;
+}
+
+/* Table action buttons */
+.books-table td:last-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.restore-book-button,
+.permanent-delete-button {
+    padding: 8px 12px;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: white;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.restore-book-button {
+    background: #15803d;
+}
+
+.restore-book-button:hover {
+    background: #166534;
+}
+
+.permanent-delete-button {
+    background: #dc2626;
+}
+
+.permanent-delete-button:hover {
+    background: #b91c1c;
+}
+
+/* Smaller screens */
+@media (max-width: 700px) {
+    .dashboard-card {
+        padding: 18px;
+    }
+
+    .books-table th,
+    .books-table td {
+        padding: 12px 10px;
+    }
+}
+
+/* MODAL OVERLAY */
+.trash-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.trash-modal.hidden {
+    display: none;
+}
+
+/* MODAL CONTENT */
+.trash-modal-content {
+    width: 100%;
+    max-width: 420px;
+    padding: 25px;
+    background: var(--color-surface);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-card);
+}
+
+.trash-modal-content h2 {
+    margin-bottom: 12px;
+}
+
+.trash-modal-content p {
+    margin-bottom: 22px;
+    color: var(--color-muted);
+    line-height: 1.5;
+}
+
+/* MODAL ACTIONS */
+.trash-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.trash-modal-actions button {
+    padding: 10px 16px;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+}
+
+.modal-cancel-button {
+    background: #e5e7eb;
+    color: #222;
+}
+
+.modal-confirm-button {
+    background: #15803d;
+    color: white;
+}
+
+.modal-confirm-button.delete-confirm {
+    background: #dc2626;
+}
+
+.modal-confirm-button:hover {
+    opacity: 0.9;
+}
+
+/* TOAST NOTIFICATION */
+.trash-toast {
+    position: fixed;
+    top: 25px;
+    right: 25px;
+    z-index: 1200;
+
+    max-width: 350px;
+    padding: 14px 20px;
+
+    background: rgba(34, 34, 34, 0.95);
+    color: white;
+
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+
+    font-size: 14px;
+    line-height: 1.5;
+
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-10px);
+
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease,
+        visibility 0.25s ease;
+}
+
+.trash-toast.show {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.trash-toast.success {
+    background: rgba(21, 128, 61, 0.95);
+}
+
+.trash-toast.error {
+    background: rgba(220, 38, 38, 0.95);
+}
+
+@media (max-width: 700px) {
+    .trash-toast {
+        top: 15px;
+        right: 15px;
+        left: 15px;
+        max-width: none;
+    }
+}
