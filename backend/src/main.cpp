@@ -5356,7 +5356,19 @@ int main()
             return crow::response(500, "Failed to create session");
         }
 
-            mysql_stmt_close(session_stmt);
+        mysql_stmt_close(session_stmt);
+
+        // Log successful login.
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_login",
+            std::string(full_name) +
+            " (Username: " + username + ") logged into the system."
+        );
+
 
         crow::json::wvalue response;
 
@@ -5402,6 +5414,82 @@ int main()
         {
             return crow::response(403, "Password change is not required");
         }
+
+        // Retrieve the user's full name and username.
+        const char* user_query =
+            "SELECT full_name, username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* user_stmt = mysql_stmt_init(connection);
+
+        if (user_stmt == nullptr)
+        {
+            return crow::response(500, "Failed to initialize user lookup");
+        }
+
+        if (mysql_stmt_prepare(
+            user_stmt,
+            user_query,
+            static_cast<unsigned long>(strlen(user_query))) != 0)
+        {
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to prepare user lookup");
+        }
+
+        MYSQL_BIND user_input[1]{};
+
+        user_input[0].buffer_type = MYSQL_TYPE_LONG;
+        user_input[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(user_stmt, user_input) != 0 ||
+            mysql_stmt_execute(user_stmt) != 0)
+        {
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        char full_name_buffer[101]{};
+        char username_buffer[51]{};
+
+        unsigned long full_name_length = 0;
+        unsigned long username_length = 0;
+
+        MYSQL_BIND user_output[2]{};
+
+        user_output[0].buffer_type = MYSQL_TYPE_STRING;
+        user_output[0].buffer = full_name_buffer;
+        user_output[0].buffer_length = sizeof(full_name_buffer) - 1;
+        user_output[0].length = &full_name_length;
+
+        user_output[1].buffer_type = MYSQL_TYPE_STRING;
+        user_output[1].buffer = username_buffer;
+        user_output[1].buffer_length = sizeof(username_buffer) - 1;
+        user_output[1].length = &username_length;
+
+        if (mysql_stmt_bind_result(user_stmt, user_output) != 0)
+        {
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to read user details");
+        }
+
+        int user_fetch_result = mysql_stmt_fetch(user_stmt);
+
+        mysql_stmt_close(user_stmt);
+
+        if (user_fetch_result != 0)
+        {
+            if (user_fetch_result == MYSQL_NO_DATA)
+            {
+                return crow::response(404, "User account not found");
+            }
+
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        full_name_buffer[full_name_length] = '\0';
+        username_buffer[username_length] = '\0';
+
+        std::string full_name = full_name_buffer;
+        std::string username = username_buffer;
 
         auto body = crow::json::load(req.body);
 
@@ -5593,6 +5681,17 @@ int main()
             return crow::response(500, "Failed to complete password change");
         }
 
+        // Log password change activity.
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "password_change",
+            full_name +
+            " (Username: " + username + ") changed password."
+        );
+
         return crow::response(200, "Password changed successfully");
     });
 
@@ -5760,6 +5859,18 @@ int main()
 
         mysql_stmt_close(stmt);
 
+        // Log activity
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_creation",
+            full_name +
+            " (Username: " + username +
+            ", Role: " + new_role + ")."
+        );
+
         crow::json::wvalue response;
         response["message"] = "User created successfully.";
         response["initial_password"] = password;
@@ -5845,225 +5956,288 @@ int main()
 
     // Lets the admin update the user's name, username, role
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::PUT)
-    ([](const crow::request& req, int target_user_id)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
+        ([](const crow::request& req, int target_user_id)
         {
-            return crow::response(500, "Database connection failed");
-        }
+            DatabaseConnection db;
 
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        if (target_user_id <= 0)
-        {
-            return crow::response(400, "Invalid user ID");
-        }
-
-        auto body = crow::json::load(req.body);
-
-        if (!body)
-        {
-            return crow::response(400, "Invalid JSON");
-        }
-
-        if (!body.has("full_name") ||
-            !body.has("username") ||
-            !body.has("role") ||
-            !body.has("phone_number") ||
-            body["full_name"].t() != crow::json::type::String ||
-            body["username"].t() != crow::json::type::String ||
-            body["role"].t() != crow::json::type::String ||
-            body["phone_number"].t() != crow::json::type::String)
-        {
-            return crow::response(
-                400, "Full name, username, role and phone number are required");
-        }
-
-        std::string full_name = body["full_name"].s();
-        std::string username = body["username"].s();
-        std::string new_role = body["role"].s();
-        std::string phone_number = body["phone_number"].s();
-
-        if (full_name.empty() || username.empty() ||
-            new_role.empty() || phone_number.empty())
-        {
-            return crow::response(400, "User fields cannot be empty");
-        }
-
-        if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
-        {
-            return crow::response(400, "Username cannot contain spaces.");
-        }
-
-        if (new_role != "admin" &&
-            new_role != "cashier" &&
-            new_role != "storekeeper")
-        {
-            return crow::response(400, "Invalid role");
-        }
-
-        const char* query =
-            "UPDATE users SET full_name = ?, username = ?, "
-            "role = ?, phone_number = ? WHERE user_id = ?";
-
-        MYSQL_STMT* statement = mysql_stmt_init(connection);
-
-        if (statement == nullptr)
-        {
-            return crow::response(500, "Failed to initialize database statement");
-        }
-
-        if (mysql_stmt_prepare(
-            statement, query,
-            static_cast<unsigned long>(strlen(query))) != 0)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to prepare user update");
-        }
-
-        unsigned long full_name_length =
-            static_cast<unsigned long>(full_name.length());
-        unsigned long username_length =
-            static_cast<unsigned long>(username.length());
-        unsigned long role_length =
-            static_cast<unsigned long>(new_role.length());
-        unsigned long phone_length =
-            static_cast<unsigned long>(phone_number.length());
-
-        MYSQL_BIND params[5]{};
-
-        params[0].buffer_type = MYSQL_TYPE_STRING;
-        params[0].buffer = full_name.data();
-        params[0].buffer_length = full_name_length;
-        params[0].length = &full_name_length;
-
-        params[1].buffer_type = MYSQL_TYPE_STRING;
-        params[1].buffer = username.data();
-        params[1].buffer_length = username_length;
-        params[1].length = &username_length;
-
-        params[2].buffer_type = MYSQL_TYPE_STRING;
-        params[2].buffer = new_role.data();
-        params[2].buffer_length = role_length;
-        params[2].length = &role_length;
-
-        params[3].buffer_type = MYSQL_TYPE_STRING;
-        params[3].buffer = phone_number.data();
-        params[3].buffer_length = phone_length;
-        params[3].length = &phone_length;
-
-        params[4].buffer_type = MYSQL_TYPE_LONG;
-        params[4].buffer = &target_user_id;
-
-        if (mysql_stmt_bind_param(statement, params) != 0 ||
-            mysql_stmt_execute(statement) != 0)
-        {
-            unsigned int error_code = mysql_stmt_errno(statement);
-
-            std::cerr << "MySQL error: "
-                  << mysql_stmt_error(statement)
-                  << std::endl;
-
-            mysql_stmt_close(statement);
-
-            if (error_code == 1062)
+            if (!db.isValid())
             {
-                return crow::response(409, "Username already exists");
+                return crow::response(500, "Database connection failed");
             }
 
-            return crow::response(500, "Failed to update user");
-        }
+            MYSQL* connection = db.get();
+            std::string token = getSessionToken(req);
 
-        my_ulonglong affected_rows = mysql_stmt_affected_rows(statement);
-        mysql_stmt_close(statement);
-
-        if (affected_rows == static_cast<my_ulonglong>(-1))
-        {
-            return crow::response(500, "Failed to determine update result");
-        }
-
-        // Zero affected rows can mean the user already has these values.
-        // Check whether the target user exists before returning 404.
-        if (affected_rows == 0)
-        {
-            const char* check_query =
-                "SELECT user_id FROM users WHERE user_id = ?";
-
-            MYSQL_STMT* check_stmt = mysql_stmt_init(connection);
-
-            if (check_stmt == nullptr)
+            if (token.empty())
             {
-                return crow::response(500, "Failed to verify user");
+                return crow::response(401, "Authentication required");
+            }
+
+            int user_id;
+            std::string role;
+
+            if (!authenticateSession(connection, token, user_id, role))
+            {
+                return crow::response(401, "Invalid or expired session");
+            }
+
+            if (mustChangePassword(connection, user_id))
+            {
+                return crow::response(403, "Password change required");
+            }
+
+            if (role != "admin")
+            {
+                return crow::response(403, "Access denied");
+            }
+
+            if (target_user_id <= 0)
+            {
+                return crow::response(400, "Invalid user ID");
+            }
+
+            auto body = crow::json::load(req.body);
+
+            if (!body)
+            {
+                return crow::response(400, "Invalid JSON");
+            }
+
+            if (!body.has("full_name") ||
+                !body.has("username") ||
+                !body.has("role") ||
+                !body.has("phone_number") ||
+                body["full_name"].t() != crow::json::type::String ||
+                body["username"].t() != crow::json::type::String ||
+                body["role"].t() != crow::json::type::String ||
+                body["phone_number"].t() != crow::json::type::String)
+            {
+                return crow::response(
+                    400, "Full name, username, role and phone number are required");
+            }
+
+            std::string full_name = body["full_name"].s();
+            std::string username = body["username"].s();
+            std::string new_role = body["role"].s();
+            std::string phone_number = body["phone_number"].s();
+
+            if (full_name.empty() || username.empty() ||
+                new_role.empty() || phone_number.empty())
+            {
+                return crow::response(400, "User fields cannot be empty");
+            }
+
+            if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
+            {
+                return crow::response(400, "Username cannot contain spaces.");
+            }
+
+            if (new_role != "admin" &&
+                new_role != "cashier" &&
+                new_role != "storekeeper")
+            {
+                return crow::response(400, "Invalid role");
+            }
+
+            // Retrieve the user's existing details.
+            std::string select_query =
+                "SELECT full_name, username, role, phone_number "
+                "FROM users WHERE user_id = " +
+                std::to_string(target_user_id);
+
+            if (mysql_query(connection, select_query.c_str()) != 0)
+            {
+                std::cerr << "Failed to retrieve existing user details: "
+                        << mysql_error(connection)
+                        << std::endl;
+
+                return crow::response(500, "Failed to retrieve existing user details");
+            }
+
+            MYSQL_RES* result = mysql_store_result(connection);
+
+            if (result == nullptr)
+            {
+                std::cerr << "Failed to store user lookup result: "
+                        << mysql_error(connection)
+                        << std::endl;
+
+                return crow::response(500, "Failed to retrieve existing user details");
+            }
+
+            MYSQL_ROW row = mysql_fetch_row(result);
+
+            if (row == nullptr)
+            {
+                mysql_free_result(result);
+                return crow::response(404, "User not found");
+            }
+
+            unsigned long* lengths = mysql_fetch_lengths(result);
+
+            if (lengths == nullptr)
+            {
+                mysql_free_result(result);
+                return crow::response(500, "Failed to read existing user details");
+            }
+
+            std::string previous_full_name(row[0], lengths[0]);
+            std::string previous_username(row[1], lengths[1]);
+            std::string previous_role(row[2], lengths[2]);
+            std::string previous_phone_number(row[3], lengths[3]);
+
+            mysql_free_result(result);
+
+            // Build the audit description.
+            bool fields_changed = false;
+
+            std::string activity_description = previous_full_name;
+
+            if (previous_full_name != full_name)
+            {
+                activity_description +=
+                    "\nFull name: " + previous_full_name +
+                    " → " + full_name;
+
+                fields_changed = true;
+            }
+
+            if (previous_username != username)
+            {
+                activity_description +=
+                    "\nUsername: " + previous_username +
+                    " → " + username;
+
+                fields_changed = true;
+            }
+
+            if (previous_role != new_role)
+            {
+                activity_description +=
+                    "\nRole: " + previous_role +
+                    " → " + new_role;
+
+                fields_changed = true;
+            }
+
+            if (previous_phone_number != phone_number)
+            {
+                activity_description +=
+                    "\nPhone number: " + previous_phone_number +
+                    " → " + phone_number;
+
+                fields_changed = true;
+            }
+
+            // Update the user.
+            const char* query =
+                "UPDATE users SET full_name = ?, username = ?, "
+                "role = ?, phone_number = ? WHERE user_id = ?";
+
+            MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+            if (statement == nullptr)
+            {
+                return crow::response(500, "Failed to initialize database statement");
             }
 
             if (mysql_stmt_prepare(
-                check_stmt, check_query,
-                static_cast<unsigned long>(strlen(check_query))) != 0)
+                statement,
+                query,
+                static_cast<unsigned long>(strlen(query))) != 0)
             {
-                mysql_stmt_close(check_stmt);
-                return crow::response(500, "Failed to verify user");
+                std::cerr << "Failed to prepare user update: "
+                        << mysql_stmt_error(statement)
+                        << std::endl;
+
+                mysql_stmt_close(statement);
+
+                return crow::response(500, "Failed to prepare user update");
             }
 
-            MYSQL_BIND check_input[1]{};
-            check_input[0].buffer_type = MYSQL_TYPE_LONG;
-            check_input[0].buffer = &target_user_id;
+            unsigned long full_name_length =
+                static_cast<unsigned long>(full_name.length());
 
-            if (mysql_stmt_bind_param(check_stmt, check_input) != 0 ||
-                mysql_stmt_execute(check_stmt) != 0)
+            unsigned long username_length =
+                static_cast<unsigned long>(username.length());
+
+            unsigned long role_length =
+                static_cast<unsigned long>(new_role.length());
+
+            unsigned long phone_length =
+                static_cast<unsigned long>(phone_number.length());
+
+            MYSQL_BIND params[5]{};
+
+            params[0].buffer_type = MYSQL_TYPE_STRING;
+            params[0].buffer = full_name.data();
+            params[0].buffer_length = full_name_length;
+            params[0].length = &full_name_length;
+
+            params[1].buffer_type = MYSQL_TYPE_STRING;
+            params[1].buffer = username.data();
+            params[1].buffer_length = username_length;
+            params[1].length = &username_length;
+
+            params[2].buffer_type = MYSQL_TYPE_STRING;
+            params[2].buffer = new_role.data();
+            params[2].buffer_length = role_length;
+            params[2].length = &role_length;
+
+            params[3].buffer_type = MYSQL_TYPE_STRING;
+            params[3].buffer = phone_number.data();
+            params[3].buffer_length = phone_length;
+            params[3].length = &phone_length;
+
+            params[4].buffer_type = MYSQL_TYPE_LONG;
+            params[4].buffer = &target_user_id;
+
+            if (mysql_stmt_bind_param(statement, params) != 0)
             {
-                mysql_stmt_close(check_stmt);
-                return crow::response(500, "Failed to verify user");
+                std::cerr << "Failed to bind user update parameters: "
+                        << mysql_stmt_error(statement)
+                        << std::endl;
+
+                mysql_stmt_close(statement);
+
+                return crow::response(500, "Failed to bind user update parameters");
             }
 
-            int found_user_id = 0;
-
-            MYSQL_BIND check_output[1]{};
-            check_output[0].buffer_type = MYSQL_TYPE_LONG;
-            check_output[0].buffer = &found_user_id;
-
-            if (mysql_stmt_bind_result(check_stmt, check_output) != 0)
+            if (mysql_stmt_execute(statement) != 0)
             {
-                mysql_stmt_close(check_stmt);
-                return crow::response(500, "Failed to verify user");
+                unsigned int error_code = mysql_stmt_errno(statement);
+
+                std::cerr << "Failed to update user: "
+                          << mysql_stmt_error(statement)
+                          << std::endl;
+
+                mysql_stmt_close(statement);
+
+                if (error_code == 1062)
+                {
+                    return crow::response(409, "Username already exists");
+                }
+
+                return crow::response(500, "Failed to update user");
             }
 
-            int fetch_result = mysql_stmt_fetch(check_stmt);
-            mysql_stmt_close(check_stmt);
+            mysql_stmt_close(statement);
 
-            if (fetch_result != 0)
+            // Record the activity only when something actually changed.
+            if (fields_changed)
             {
-                return crow::response(404, "User not found");
+                logActivity(
+                    connection,
+                    user_id,
+                    0,
+                    "",
+                    "user_update",
+                    activity_description
+                );
             }
-        }
 
-        return crow::response(200, "User updated successfully");
-    });
+            return crow::response(200, "User updated successfully");
+        });
 
 
     // Password reset for users by admin
@@ -6108,9 +6282,9 @@ int main()
             return crow::response(400, "Invalid user ID");
         }
 
-        // Get the target user's username.
+        // Get the target user's full name and username.
         const char* select_query =
-            "SELECT username FROM users WHERE user_id = ?";
+            "SELECT full_name, username FROM users WHERE user_id = ?";
 
         MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
 
@@ -6128,6 +6302,7 @@ int main()
         }
 
         MYSQL_BIND select_input[1]{};
+
         select_input[0].buffer_type = MYSQL_TYPE_LONG;
         select_input[0].buffer = &target_user_id;
 
@@ -6138,22 +6313,32 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
+        char full_name_buffer[101]{};
         char username_buffer[51]{};
+
+        unsigned long full_name_length = 0;
         unsigned long username_length = 0;
 
-        MYSQL_BIND select_output[1]{};
+        MYSQL_BIND select_output[2]{};
+
         select_output[0].buffer_type = MYSQL_TYPE_STRING;
-        select_output[0].buffer = username_buffer;
-        select_output[0].buffer_length = sizeof(username_buffer) - 1;
-        select_output[0].length = &username_length;
+        select_output[0].buffer = full_name_buffer;
+        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
+        select_output[0].length = &full_name_length;
+
+        select_output[1].buffer_type = MYSQL_TYPE_STRING;
+        select_output[1].buffer = username_buffer;
+        select_output[1].buffer_length = sizeof(username_buffer) - 1;
+        select_output[1].length = &username_length;
 
         if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
         {
             mysql_stmt_close(select_stmt);
-            return crow::response(500, "Failed to read user");
+            return crow::response(500, "Failed to read user details");
         }
 
         int fetch_result = mysql_stmt_fetch(select_stmt);
+
         mysql_stmt_close(select_stmt);
 
         if (fetch_result != 0)
@@ -6161,7 +6346,10 @@ int main()
             return crow::response(404, "User not found");
         }
 
+        full_name_buffer[full_name_length] = '\0';
         username_buffer[username_length] = '\0';
+
+        std::string full_name = full_name_buffer;
         std::string username = username_buffer;
 
         // Generate and hash the initial password.
@@ -6281,6 +6469,16 @@ int main()
             return crow::response(500, "Failed to complete password reset");
         }
 
+        // Log activity.
+        logActivity(
+            connection,
+            admin_user_id,
+            0,
+            "",
+            "password_reset",
+            "User: " + full_name +
+            " (Username: " + username + ")."
+        );
 
         // Return the temporary password only after successful commit.
         crow::json::wvalue response;
@@ -6295,7 +6493,7 @@ int main()
     });
 
 
-    // Delete users
+    // Deactivate users
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::Delete)
     ([](const crow::request& req, int target_user_id)
     {
@@ -6347,9 +6545,9 @@ int main()
             return crow::response(500, "Failed to start deletion transaction");
         }
 
-        // Retrieve the target user's role and lock their row.
+        // Retrieve the target user's full name and role, and lock their row.
         const char* select_query =
-            "SELECT role FROM users WHERE user_id = ? FOR UPDATE";
+            "SELECT full_name, username, role FROM users WHERE user_id = ? FOR UPDATE";
 
         MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
 
@@ -6369,6 +6567,7 @@ int main()
         }
 
         MYSQL_BIND select_input[1]{};
+
         select_input[0].buffer_type = MYSQL_TYPE_LONG;
         select_input[0].buffer = &target_user_id;
 
@@ -6380,23 +6579,41 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
+        char full_name_buffer[101]{};
         char target_role_buffer[32]{};
+
+        unsigned long full_name_length = 0;
         unsigned long target_role_length = 0;
 
-        MYSQL_BIND select_output[1]{};
+        char username_buffer[51]{};
+        unsigned long username_length = 0;
+
+        MYSQL_BIND select_output[3]{};
+
         select_output[0].buffer_type = MYSQL_TYPE_STRING;
-        select_output[0].buffer = target_role_buffer;
-        select_output[0].buffer_length = sizeof(target_role_buffer) - 1;
-        select_output[0].length = &target_role_length;
+        select_output[0].buffer = full_name_buffer;
+        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
+        select_output[0].length = &full_name_length;
+
+        select_output[1].buffer_type = MYSQL_TYPE_STRING;
+        select_output[1].buffer = username_buffer;
+        select_output[1].buffer_length = sizeof(username_buffer) - 1;
+        select_output[1].length = &username_length;
+
+        select_output[2].buffer_type = MYSQL_TYPE_STRING;
+        select_output[2].buffer = target_role_buffer;
+        select_output[2].buffer_length = sizeof(target_role_buffer) - 1;
+        select_output[2].length = &target_role_length;
 
         if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
         {
             mysql_stmt_close(select_stmt);
             mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to read user role");
+            return crow::response(500, "Failed to read user details");
         }
 
         int fetch_result = mysql_stmt_fetch(select_stmt);
+
         mysql_stmt_close(select_stmt);
 
         if (fetch_result != 0)
@@ -6408,10 +6625,15 @@ int main()
                 return crow::response(404, "User not found");
             }
 
-            return crow::response(500, "Failed to retrieve user role");
+            return crow::response(500, "Failed to retrieve user details");
         }
 
+        full_name_buffer[full_name_length] = '\0';
+        username_buffer[username_length] = '\0';
         target_role_buffer[target_role_length] = '\0';
+
+        std::string full_name = full_name_buffer;
+        std::string username = username_buffer;
         std::string target_role = target_role_buffer;
 
         // Prevent deletion of the last administrator.
@@ -6420,7 +6642,7 @@ int main()
             if (mysql_query(
                     connection,
                     "SELECT COUNT(*) FROM users "
-                    "WHERE role = 'admin'AND is_active = TRUE") != 0)
+                    "WHERE role = 'admin' AND is_active = TRUE") != 0)
             {
                 mysql_query(connection, "ROLLBACK");
                 return crow::response(500, "Failed to check administrator count");
@@ -6521,12 +6743,29 @@ int main()
             return crow::response(500, "Failed to deactivate user");
         }
 
+        bool user_was_deactivated =
+        mysql_stmt_affected_rows(user_stmt) > 0;
+
         mysql_stmt_close(user_stmt);
 
         if (mysql_query(connection, "COMMIT") != 0)
         {
             mysql_query(connection, "ROLLBACK");
             return crow::response(500, "Failed to complete user deactivation");
+        }
+
+        // Log user deactivation.
+        if (user_was_deactivated)
+        {
+            logActivity(
+                connection,
+                user_id,
+                0,
+                "",
+                "user_deactivation",
+                full_name +
+                " (Username: " + username + ")."
+            );
         }
 
         return crow::response(200, "User deactivated successfully");
@@ -6577,6 +6816,82 @@ int main()
         const char* query =
             "UPDATE users SET is_active = TRUE "
             "WHERE user_id = ? AND is_active = FALSE";
+        
+        // Retrieve the target user's full name and username.
+        const char* select_query =
+            "SELECT full_name, username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
+
+        if (select_stmt == nullptr)
+        {
+            return crow::response(500, "Failed to initialize user lookup");
+        }
+
+        if (mysql_stmt_prepare(
+            select_stmt,
+            select_query,
+            static_cast<unsigned long>(strlen(select_query))) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Failed to prepare user lookup");
+        }
+
+        MYSQL_BIND select_input[1]{};
+
+        select_input[0].buffer_type = MYSQL_TYPE_LONG;
+        select_input[0].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(select_stmt, select_input) != 0 ||
+            mysql_stmt_execute(select_stmt) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Failed to retrieve user");
+        }
+
+        char full_name_buffer[101]{};
+        char username_buffer[51]{};
+
+        unsigned long full_name_length = 0;
+        unsigned long username_length = 0;
+
+        MYSQL_BIND select_output[2]{};
+
+        select_output[0].buffer_type = MYSQL_TYPE_STRING;
+        select_output[0].buffer = full_name_buffer;
+        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
+        select_output[0].length = &full_name_length;
+
+        select_output[1].buffer_type = MYSQL_TYPE_STRING;
+        select_output[1].buffer = username_buffer;
+        select_output[1].buffer_length = sizeof(username_buffer) - 1;
+        select_output[1].length = &username_length;
+
+        if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
+        {
+            mysql_stmt_close(select_stmt);
+            return crow::response(500, "Failed to read user details");
+        }
+
+        int fetch_result = mysql_stmt_fetch(select_stmt);
+
+        mysql_stmt_close(select_stmt);
+
+        if (fetch_result != 0)
+        {
+            if (fetch_result == MYSQL_NO_DATA)
+            {
+                return crow::response(404, "User not found");
+            }
+
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        full_name_buffer[full_name_length] = '\0';
+        username_buffer[username_length] = '\0';
+
+        std::string full_name = full_name_buffer;
+        std::string username = username_buffer;
 
         MYSQL_STMT* statement = mysql_stmt_init(connection);
 
@@ -6622,6 +6937,17 @@ int main()
                 "User not found or account is already active"
             );
         }
+
+        // Log activity.
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_activation",
+            full_name +
+            " (Username: " + username + ")."
+        );
 
         return crow::response(200, "User activated successfully");
     });
