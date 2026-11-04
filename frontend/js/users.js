@@ -82,7 +82,6 @@ async function apiRequest(endpoint, options = {}) {
 
 // Load users
 async function loadUsers() {
-    usersMessage.classList.remove("users-message--password");
     usersMessage.textContent = "Loading users...";
 
     try {
@@ -324,12 +323,12 @@ userForm.addEventListener("submit", async function (event) {
         await loadUsers();
 
         if (isEditing) {
-            usersMessage.textContent = "User updated successfully.";
+            showToast("User updated successfully.", "success", 5000);
         } else {
-            usersMessage.textContent =
-                `User created successfully. Temporary password: ${result.initial_password}`;
-
-            usersMessage.classList.add("users-message--password");
+            showToast(
+                `User created successfully. Temporary password: ${result.initial_password}`,
+                "success", 5000
+            );
         }
     } catch (error) {
         userFormMessage.textContent = error.message;
@@ -394,10 +393,10 @@ async function resetUserPassword(user) {
         return;
     }
 
-    usersMessage.textContent =
-        `Password reset for ${user.full_name}. ` +
-        `Temporary password: ${result.initial_password}. ` +
-        "They must log in again and change their password.";
+    showToast(
+        `Password reset for ${user.full_name}. Temporary password: ${result.initial_password}.`,
+        "success", 5000
+    );
 }
 
 
@@ -411,8 +410,7 @@ async function deleteUser(user) {
         method: "DELETE"
     });
 
-    usersMessage.textContent =
-        `${user.full_name} was deleted successfully.`;
+    showToast(`${user.full_name} was deactivated successfully.`, "success");
 }
 
 // Activate a user
@@ -421,8 +419,7 @@ async function activateUser(user) {
         method: "POST"
     });
 
-    usersMessage.textContent =
-        `${user.full_name} was activated successfully.`;
+    showToast(`${user.full_name} was activated successfully.`, "success");
 }
 
 
@@ -431,4 +428,4 @@ userSearch.addEventListener("input", renderUsers);
 userStatusFilter.addEventListener("change", renderUsers);
 
 document.getElementById("refreshUsersButton")
-    ?.addEventListener("click", loadUsers);
+    ?.addEventListener("click", loadUsers);    
