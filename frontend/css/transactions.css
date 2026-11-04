@@ -250,16 +250,16 @@
     padding: 10px 12px;
     border: none;
     border-radius: var(--radius-sm);
-    background: #565d6b;
+    background: #474c56;
     color: white;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     cursor: pointer;
     transition: background 0.2s ease, transform 0.2s ease;
 }
 
 .book-card button:hover:not(:disabled) {
-    background: #3d414d;
+    background: #1d4ed8;
     transform: translateY(-1px);
 }
 
@@ -287,7 +287,7 @@
 /* Primary actions */
 #completeSaleButton,
 #confirmSaleButton {
-    background: #7d869a;
+    background: #474c56;
     color: white;
     border: none;
 }

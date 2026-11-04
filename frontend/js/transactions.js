@@ -310,7 +310,7 @@ function addToCart(bookId) {
     if (existingItem) {
 
         if (existingItem.quantity >= existingItem.available_quantity) {
-            alert("Cannot add more than the available stock.");
+            showToast("Cannot add more than the available stock.", "error");
             return;
         }
 
@@ -414,7 +414,7 @@ function increaseQuantity(bookId) {
     }
 
     if (item.quantity >= item.available_quantity) {
-        alert("Cannot exceed available stock.");
+        showToast("Cannot exceed available stock.", "error");
         return;
     }
 
@@ -474,8 +474,7 @@ function openSaleConfirmation() {
     const message = document.getElementById("confirmationMessage");
 
     if (cart.length === 0) {
-        document.getElementById("saleMessage").textContent =
-            "Add at least one book before completing the sale.";
+        showToast("Add at least one book before completing the sale.", "error");
         return;
     }
 
@@ -571,14 +570,14 @@ async function completeSale() {
 
         await loadBooks();
 
-        message.textContent = "Sale completed successfully.";
+        saleMessage.textContent = "";
+
+        showToast("Sale completed successfully.", "success");
 
     } catch (error) {
-
-        console.error("Sale failed:", error);
-
-        message.textContent = error.message;
-
+        saleMessage.textContent = "";
+        showToast(error.message, "error");
+    
     } finally {
         button.disabled = false;
         confirmButton.disabled = false;
