@@ -122,16 +122,31 @@ function setupNavigation() {
         navigation.closest(".sidebar").appendChild(logoutButton);
     }
 
-    logoutButton.addEventListener("click", () => {
-        [
-            "sessionToken",
-            "userRole",
-            "username",
-            "fullName",
-            "userId",
-            "mustChangePassword"
-        ].forEach(key => localStorage.removeItem(key));
+    logoutButton.addEventListener("click", async () => {
+        const token = localStorage.getItem("sessionToken");
 
-        window.location.href = "index.html";
+        try {
+            if (token) {
+                await fetch("http://localhost:18080/logout", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${token}`
+                    }
+                });
+            }
+        } catch (error) {
+            console.error("Logout request failed:", error);
+        } finally {
+            [
+                "sessionToken",
+                "userRole",
+                "username",
+                "fullName",
+                "userId",
+                "mustChangePassword"
+            ].forEach(key => localStorage.removeItem(key));
+
+            window.location.href = "index.html";
+        }
     });
 }
