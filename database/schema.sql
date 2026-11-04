@@ -12,7 +12,7 @@ CREATE TABLE users (
     role ENUM('admin', 'cashier', 'storekeeper') NOT NULL,
     phone_number VARCHAR(20) NOT NULL,
     must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     is_active BOOLEAN NOT NULL DEFAULT TRUE;
 );
 
