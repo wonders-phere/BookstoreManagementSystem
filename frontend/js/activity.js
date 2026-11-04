@@ -28,7 +28,16 @@ const activityTypes = [
     { value: "SALE_COMPLETED", label: "Sold" },
     { value: "BOOK_TRASHED", label: "Moved to trash" },
     { value: "BOOK_RESTORED", label: "Restored from Trash" },
-    { value: "BOOK_DELETED", label: "Deleted" }
+    { value: "BOOK_DELETED", label: "Deleted" },
+
+    { value: "user_creation", label: 'User Creation'},
+    { value: "user_update", label: "User Updated"},
+    { value: "password_reset", label: "Password Reset" },
+    { value: "user_deactivation", label: "User Deactivated" },
+    { value: "user_activation", label: "User Activated" },
+
+    { value: "user_login", label: "Login" },
+    { value: "password_change", label: "Password Changed" },
 ];
 
 // Load all users
@@ -362,6 +371,34 @@ function createActivityDetails(activity) {
                 item.textContent = change;
                 details.appendChild(item);
             });
+            break;
+
+        case "user_creation":
+            details.textContent = activity.description || "";
+            break;
+
+        case "user_update":
+            details.textContent = activity.description || "";
+            details.style.whiteSpace = "pre-line";
+            break;
+
+        case "password_reset":
+            details.textContent = activity.description || "";
+            break;
+        
+        case "user_deactivation":
+            details.textContent = activity.description || "";
+            break;
+        case "user_activation":
+            details.textContent = activity.description || "";
+            break;
+
+        case "user_login":
+            details.textContent = activity.description || "";
+            break;
+
+        case "password_change":
+            details.textContent = activity.description || "";
             break;
     }
 
