@@ -121,6 +121,8 @@ addBookForm.addEventListener(
                 return;
             }
 
+        const isEditing = editingBookId !== null;
+
         try {
 
             const url = editingBookId === null
@@ -163,15 +165,18 @@ addBookForm.addEventListener(
                 return;
             }
 
-            addBookSuccessMessage.textContent = data;
-
             addBookForm.reset();
 
             await loadBooks();
 
-            setTimeout(function () {
-                resetAddBookModal();
-            }, 1000);
+            resetAddBookModal();
+
+            showToast(
+                isEditing
+                    ? "Book updated successfully."
+                    : "Book added successfully.",
+                "success"
+            );
 
         } catch (error) {
 
@@ -446,16 +451,14 @@ restockBookForm.addEventListener("submit", async function (event) {
             throw new Error(data || "Failed to restock book.");
         }
 
-        restockMessage.textContent = data;
-
         await loadBooks();
 
-        setTimeout(function () {
-            restockBookForm.reset();
-            restockBookModal.style.display = "none";
-            restockingBookId = null;
-            restockMessage.textContent = "";
-        }, 1000);
+        restockBookForm.reset();
+        restockBookModal.style.display = "none";
+        restockingBookId = null;
+        restockMessage.textContent = "";
+
+        showToast("Book restocked successfully.", "success");
 
     } catch (error) {
         console.error("Failed to restock book:", error);
@@ -505,6 +508,8 @@ confirmDeleteBook.addEventListener("click", async function () {
         deletingBookId = null;
 
         await loadBooks();
+
+        showToast("Book deleted successfully.", "success");
 
     } catch (error) {
 
