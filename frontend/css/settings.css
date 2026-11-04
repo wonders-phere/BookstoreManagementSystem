@@ -1,0 +1,101 @@
+/* SETTINGS PAGE */
+.settings-section {
+    max-width: 700px;
+}
+
+.settings-section > p {
+    color: var(--color-muted);
+    line-height: 1.6;
+}
+
+.setting-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 24px 0;
+    max-width: 320px;
+}
+
+.setting-field label {
+    font-weight: 600;
+}
+
+.setting-field input {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font: inherit;
+}
+
+.setting-field input:focus {
+    outline: none;
+    border-color: var(--color-primary);
+}
+
+.setting-field small {
+    color: var(--color-muted);
+    line-height: 1.5;
+}
+
+#settingsMessage {
+    margin-top: 16px;
+    font-size: 14px;
+    color: var(--color-muted);
+}
+
+/* SETTINGS TOAST */
+.settings-toast {
+    position: fixed;
+    top: 25px;
+    right: 25px;
+    z-index: 1200;
+
+    max-width: 350px;
+    padding: 14px 20px;
+
+    background: rgba(34, 34, 34, 0.95);
+    color: white;
+
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-card);
+
+    font-size: 14px;
+    line-height: 1.5;
+
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-10px);
+
+    transition:
+        opacity 0.25s ease,
+        transform 0.25s ease,
+        visibility 0.25s ease;
+}
+
+.settings-toast.show {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}
+
+.settings-toast.success {
+    background: rgba(21, 128, 61, 0.95);
+}
+
+.settings-toast.error {
+    background: rgba(220, 38, 38, 0.95);
+}
+
+@media (max-width: 700px) {
+    .settings-section {
+        max-width: 100%;
+    }
+
+    .settings-toast {
+        top: 15px;
+        right: 15px;
+        left: 15px;
+        max-width: none;
+    }
+}
