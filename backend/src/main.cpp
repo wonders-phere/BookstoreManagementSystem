@@ -5383,6 +5383,122 @@ int main()
         return crow::response(200, response);
     });
 
+    // Logout Endpoint
+    CROW_ROUTE(app, "/logout").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id = 0;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        // Retrieve the user's details before deleting the session
+        const char* query =
+            "SELECT full_name, username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize statement");
+        }
+
+        if (mysql_stmt_prepare(
+                statement, query,
+                static_cast<unsigned long>(strlen(query))) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare query");
+        }
+
+        MYSQL_BIND input_bind[1]{};
+
+        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        input_bind[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+            mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        MYSQL_BIND output_bind[2]{};
+
+        char full_name[101]{};
+        char username[51]{};
+
+        unsigned long full_name_length = 0;
+        unsigned long username_length = 0;
+
+        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[0].buffer = full_name;
+        output_bind[0].buffer_length = sizeof(full_name) - 1;
+        output_bind[0].length = &full_name_length;
+
+        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[1].buffer = username;
+        output_bind[1].buffer_length = sizeof(username) - 1;
+        output_bind[1].length = &username_length;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0 ||
+            mysql_stmt_fetch(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        if (full_name_length >= sizeof(full_name) ||
+            username_length >= sizeof(username))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "User details are too long");
+        }
+
+        full_name[full_name_length] = '\0';
+        username[username_length] = '\0';
+
+        mysql_stmt_close(statement);
+
+        // Invalidate the session
+        if (!invalidateSession(connection, token))
+        {
+            return crow::response(500, "Failed to end session");
+        }
+
+        // Record the logout activity
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_logout",
+            std::string(full_name) +
+            " (Username: " + std::string(username) + ") logged out of the system."
+        );
+
+        return crow::response(200, "Logged out successfully");
+    });
+
     // Change password
     CROW_ROUTE(app, "/change-password").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req)
