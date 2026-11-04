@@ -1,7 +1,6 @@
 let toastTimeout;
 
-function showToast(message, type = "success") {
-
+function showToast(message, type = "success", duration = 2500) {
     let toast = document.getElementById("appToast");
 
     if (!toast) {
@@ -20,5 +19,5 @@ function showToast(message, type = "success") {
 
     toastTimeout = setTimeout(() => {
         toast.classList.remove("show");
-    }, 2500);
+    }, duration);
 }
