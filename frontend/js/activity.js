@@ -37,6 +37,7 @@ const activityTypes = [
     { value: "user_activation", label: "User Activated" },
 
     { value: "user_login", label: "Login" },
+    { value: "user_logout", label: "Logout" },
     { value: "password_change", label: "Password Changed" },
 ];
 
@@ -398,6 +399,10 @@ function createActivityDetails(activity) {
             break;
 
         case "password_change":
+            details.textContent = activity.description || "";
+            break;
+
+        case "user_logout":
             details.textContent = activity.description || "";
             break;
     }
