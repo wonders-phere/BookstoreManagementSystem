@@ -477,15 +477,3 @@
         width: 100%;
     }
 }
-
-/*New User password message*/
-.users-message--password {
-    background-color: #eaf7ee;
-    color: #176b35;
-    border: 1px solid #b7e2c4;
-    border-left: 4px solid #238b45;
-    padding: 14px 16px;
-    border-radius: 6px;
-    margin: 16px 0;
-    font-weight: 600;
-}
