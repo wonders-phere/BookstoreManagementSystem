@@ -1,34 +1,52 @@
-
 const sessionToken = localStorage.getItem("sessionToken");
 const role = localStorage.getItem("userRole");
+
 const API_BASE_URL = "http://localhost:18080";
 
 const timeInput = document.getElementById("endOfDayTime");
 const settingsForm = document.getElementById("settingsForm");
 const saveButton = document.getElementById("saveSettingsButton");
 const message = document.getElementById("settingsMessage");
+const toast = document.getElementById("settingsToast");
+
+let toastTimeout;
 
 if (!sessionToken) {
     window.location.href = "index.html";
-}
-
-if (role !== "admin") {
+} else if (role !== "admin") {
     window.location.href = "dashboard.html";
+} else {
+    setupNavigation();
+
+    settingsForm.addEventListener("submit", saveSettings);
+
+    loadSettings();
 }
 
-setupNavigation();
 
-document.getElementById("logoutButton").addEventListener("click", () => {
-    localStorage.clear();
-    window.location.href = "index.html";
-});
+// TOAST NOTIFICATION
+function showToast(text, type = "success") {
 
+    clearTimeout(toastTimeout);
+
+    toast.textContent = text;
+    toast.className = `settings-toast ${type} show`;
+
+    toastTimeout = setTimeout(() => {
+        toast.classList.remove("show");
+    }, 2500);
+}
+
+
+// LOAD SETTINGS
 async function loadSettings() {
+
     message.textContent = "Loading settings...";
     timeInput.disabled = true;
     saveButton.disabled = true;
 
     try {
+
         const response = await fetch(
             `${API_BASE_URL}/settings/end-of-day`,
             {
@@ -44,22 +62,31 @@ async function loadSettings() {
         }
 
         const data = await response.json();
+
         timeInput.value = data.end_of_day_time;
         message.textContent = "";
+
     } catch (error) {
+
         console.error("Failed to load settings:", error);
+
         message.textContent = "Unable to load the saved setting.";
+
     } finally {
+
         timeInput.disabled = false;
         saveButton.disabled = false;
     }
 }
 
-settingsForm.addEventListener("submit", async event => {
+
+// SAVE SETTINGS
+async function saveSettings(event) {
+
     event.preventDefault();
 
     if (!timeInput.value) {
-        message.textContent = "Please select a report time.";
+        showToast("Please select a report time.", "error");
         return;
     }
 
@@ -67,6 +94,7 @@ settingsForm.addEventListener("submit", async event => {
     message.textContent = "Saving...";
 
     try {
+
         const response = await fetch(
             `${API_BASE_URL}/settings/end-of-day`,
             {
@@ -85,13 +113,23 @@ settingsForm.addEventListener("submit", async event => {
             throw new Error(`Request failed (${response.status})`);
         }
 
-        message.textContent = "Settings saved successfully.";
+        message.textContent = "";
+
+        showToast("Settings saved successfully.", "success");
+
     } catch (error) {
+
         console.error("Failed to save settings:", error);
-        message.textContent = "Unable to save settings. Please try again.";
+
+        message.textContent = "";
+
+        showToast(
+            "Unable to save settings. Please try again.",
+            "error"
+        );
+
     } finally {
+
         saveButton.disabled = false;
     }
-});
-
-loadSettings();
+}

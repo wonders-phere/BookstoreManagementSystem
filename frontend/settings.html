@@ -1,63 +1,100 @@
-
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Settings | Bookstore Management System</title>
+
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/settings.css">
 </head>
+
 <body>
-    <div class="app-container">
+
+    <div class="page-layout">
+
         <aside class="sidebar">
+
             <h2>Bookstore</h2>
+
             <nav id="navigation"></nav>
-            <button id="logoutButton" type="button">Logout</button>
+
         </aside>
 
-        <div class="main-content">
-            <header class="page-header">
+        <div class="page-main">
+
+            <header class="dashboard-header">
+
                 <div>
                     <h1>Settings</h1>
                     <p>Manage your bookstore's daily stock report schedule.</p>
                 </div>
+
             </header>
 
-            <main>
-                <section class="report-section settings-section">
+            <main class="dashboard-content">
+
+                <section class="dashboard-card settings-section">
+
                     <h2>Daily Stock Report</h2>
+
                     <p>
                         Choose when the system should perform its end-of-day
                         inventory check and prepare the daily stock report.
                     </p>
 
                     <form id="settingsForm">
+
                         <div class="setting-field">
+
                             <label for="endOfDayTime">Report time</label>
+
                             <input
                                 type="time"
                                 id="endOfDayTime"
                                 required
                             >
+
                             <small>
                                 Uses the local time of the computer running
                                 the backend, unless your scheduler specifies
                                 another timezone.
                             </small>
+
                         </div>
 
-                        <button id="saveSettingsButton" type="submit">
+                        <button
+                            id="saveSettingsButton"
+                            class="btn"
+                            type="submit"
+                        >
                             Save Settings
                         </button>
 
                         <p id="settingsMessage" role="status"></p>
+
                     </form>
+
                 </section>
+
             </main>
+
         </div>
+
     </div>
+
+    <!-- Toast Notification -->
+    <div
+        id="settingsToast"
+        class="settings-toast"
+        role="status"
+        aria-live="polite"
+    ></div>
 
     <script src="js/navigation.js"></script>
     <script src="js/settings.js"></script>
+
 </body>
 </html>
