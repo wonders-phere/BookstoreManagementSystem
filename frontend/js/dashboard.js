@@ -5,11 +5,11 @@ const sessionToken = localStorage.getItem("sessionToken");
 if (!sessionToken) {
     window.location.href = "index.html";
 } else {
-    const fullName = localStorage.getItem("fullName");
+    const username = localStorage.getItem("username");
     const role = localStorage.getItem("userRole");
 
     document.getElementById("welcomeMessage").textContent =
-        `Welcome, ${fullName || "User"}`;
+        `Welcome, ${username || "User"}`;
 
     document.getElementById("userRole").textContent =
         `Role: ${role || "Unknown"}`;
