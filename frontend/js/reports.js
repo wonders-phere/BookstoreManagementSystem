@@ -1,6 +1,6 @@
 const sessionToken = localStorage.getItem("sessionToken");
 const role = localStorage.getItem("userRole");
-const fullName = localStorage.getItem("fullName");
+const username = localStorage.getItem("username");
 
 const API_BASE_URL = "http://localhost:18080";
 
@@ -51,10 +51,10 @@ const welcomeMessage = document.getElementById("welcomeMessage");
 
 if (welcomeMessage) {
     welcomeMessage.textContent = isCashier
-        ? `Daily Sales Report — ${fullName || "Cashier"}`
+        ? `Daily Sales Report — ${username || "Cashier"}`
         : isStorekeeper
-            ? `Stock Report — ${fullName || "Storekeeper"}`
-            : `Admin Reports — ${fullName || "Admin"}`;
+            ? `Stock Report — ${username || "Storekeeper"}`
+            : `Admin Reports — ${username || "Admin"}`;
 }
 
 setupNavigation();
