@@ -5204,7 +5204,7 @@ int main()
         }
 
         const char* query =
-            "SELECT user_id, full_name, password_hash, role, "
+            "SELECT user_id, password_hash, role, "
             "must_change_password "
             "FROM users WHERE username = ? AND is_active = TRUE";
 
@@ -5232,15 +5232,13 @@ int main()
             return crow::response(500, "Failed to execute login query");
         }
 
-        MYSQL_BIND output_bind[5]{};
+        MYSQL_BIND output_bind[4]{};
 
         int user_id;
-        char full_name[101];
         char password_hash[256];
         char role[20];
         signed char must_change_password;
 
-        unsigned long full_name_length;
         unsigned long password_hash_length;
         unsigned long role_length;
         my_bool must_change_password_is_null = 0;
@@ -5249,24 +5247,19 @@ int main()
         output_bind[0].buffer = &user_id;
 
         output_bind[1].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[1].buffer = full_name;
-        output_bind[1].buffer_length = sizeof(full_name);
-        output_bind[1].length = &full_name_length;
+        output_bind[1].buffer = password_hash;
+        output_bind[1].buffer_length = sizeof(password_hash);
+        output_bind[1].length = &password_hash_length;
 
         output_bind[2].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[2].buffer = password_hash;
-        output_bind[2].buffer_length = sizeof(password_hash);
-        output_bind[2].length = &password_hash_length;
+        output_bind[2].buffer = role;
+        output_bind[2].buffer_length = sizeof(role);
+        output_bind[2].length = &role_length;
 
-        output_bind[3].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[3].buffer = role;
-        output_bind[3].buffer_length = sizeof(role);
-        output_bind[3].length = &role_length;
-
-        output_bind[4].buffer_type = MYSQL_TYPE_TINY;
-        output_bind[4].buffer = &must_change_password;
-        output_bind[4].is_unsigned = 0;
-        output_bind[4].is_null = &must_change_password_is_null;
+        output_bind[3].buffer_type = MYSQL_TYPE_TINY;
+        output_bind[3].buffer = &must_change_password;
+        output_bind[3].is_unsigned = 0;
+        output_bind[3].is_null = &must_change_password_is_null;
 
         if (mysql_stmt_bind_result(statement, output_bind) != 0)
         {
@@ -5289,15 +5282,13 @@ int main()
         }
 
         // Validate returned string lengths before accessing the buffers.
-        if (full_name_length >= sizeof(full_name) ||
-            password_hash_length >= sizeof(password_hash) ||
+        if (password_hash_length >= sizeof(password_hash) ||
             role_length >= sizeof(role))
         {
             mysql_stmt_close(statement);
             return crow::response(500, "Invalid user data received");
         }
 
-        full_name[full_name_length] = '\0';
         password_hash[password_hash_length] = '\0';
         role[role_length] = '\0';
 
@@ -5365,8 +5356,7 @@ int main()
             0,
             "",
             "user_login",
-            std::string(full_name) +
-            " (Username: " + username + ") logged into the system."
+            std::string(username) + " logged in."
         );
 
 
@@ -5374,7 +5364,6 @@ int main()
 
         response["message"] = "Login successful";
         response["user_id"] = user_id;
-        response["full_name"] = std::string(full_name);
         response["username"] = username;
         response["role"] = std::string(role);
         response["token"] = session_token;
@@ -5413,7 +5402,7 @@ int main()
 
         // Retrieve the user's details before deleting the session
         const char* query =
-            "SELECT full_name, username FROM users WHERE user_id = ?";
+            "SELECT username FROM users WHERE user_id = ?";
 
         MYSQL_STMT* statement = mysql_stmt_init(connection);
 
@@ -5442,23 +5431,16 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        MYSQL_BIND output_bind[2]{};
+        MYSQL_BIND output_bind[1]{};
 
-        char full_name[101]{};
         char username[51]{};
 
-        unsigned long full_name_length = 0;
         unsigned long username_length = 0;
 
         output_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[0].buffer = full_name;
-        output_bind[0].buffer_length = sizeof(full_name) - 1;
-        output_bind[0].length = &full_name_length;
-
-        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[1].buffer = username;
-        output_bind[1].buffer_length = sizeof(username) - 1;
-        output_bind[1].length = &username_length;
+        output_bind[0].buffer = username;
+        output_bind[0].buffer_length = sizeof(username) - 1;
+        output_bind[0].length = &username_length;
 
         if (mysql_stmt_bind_result(statement, output_bind) != 0 ||
             mysql_stmt_fetch(statement) != 0)
@@ -5467,14 +5449,12 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        if (full_name_length >= sizeof(full_name) ||
-            username_length >= sizeof(username))
+        if (username_length >= sizeof(username))
         {
             mysql_stmt_close(statement);
             return crow::response(500, "User details are too long");
         }
 
-        full_name[full_name_length] = '\0';
         username[username_length] = '\0';
 
         mysql_stmt_close(statement);
@@ -5492,8 +5472,7 @@ int main()
             0,
             "",
             "user_logout",
-            std::string(full_name) +
-            " (Username: " + std::string(username) + ") logged out of the system."
+            std::string(username) + " logged out."
         );
 
         return crow::response(200, "Logged out successfully");
@@ -5533,7 +5512,7 @@ int main()
 
         // Retrieve the user's full name and username.
         const char* user_query =
-            "SELECT full_name, username FROM users WHERE user_id = ?";
+            "SELECT username FROM users WHERE user_id = ?";
 
         MYSQL_STMT* user_stmt = mysql_stmt_init(connection);
 
@@ -5563,23 +5542,16 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        char full_name_buffer[101]{};
         char username_buffer[51]{};
 
-        unsigned long full_name_length = 0;
         unsigned long username_length = 0;
 
-        MYSQL_BIND user_output[2]{};
+        MYSQL_BIND user_output[1]{};
 
         user_output[0].buffer_type = MYSQL_TYPE_STRING;
-        user_output[0].buffer = full_name_buffer;
-        user_output[0].buffer_length = sizeof(full_name_buffer) - 1;
-        user_output[0].length = &full_name_length;
-
-        user_output[1].buffer_type = MYSQL_TYPE_STRING;
-        user_output[1].buffer = username_buffer;
-        user_output[1].buffer_length = sizeof(username_buffer) - 1;
-        user_output[1].length = &username_length;
+        user_output[0].buffer = username_buffer;
+        user_output[0].buffer_length = sizeof(username_buffer) - 1;
+        user_output[0].length = &username_length;
 
         if (mysql_stmt_bind_result(user_stmt, user_output) != 0)
         {
@@ -5601,10 +5573,8 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        full_name_buffer[full_name_length] = '\0';
         username_buffer[username_length] = '\0';
 
-        std::string full_name = full_name_buffer;
         std::string username = username_buffer;
 
         auto body = crow::json::load(req.body);
@@ -5804,8 +5774,7 @@ int main()
             0,
             "",
             "password_change",
-            full_name +
-            " (Username: " + username + ") changed password."
+            username + " changed password."
         );
 
         return crow::response(200, "Password changed successfully");
@@ -5982,9 +5951,8 @@ int main()
             0,
             "",
             "user_creation",
-            full_name +
-            " (Username: " + username +
-            ", Role: " + new_role + ")."
+            " Username: " + username +
+            ", Role: " + new_role + "."
         );
 
         crow::json::wvalue response;
@@ -6207,7 +6175,7 @@ int main()
             // Build the audit description.
             bool fields_changed = false;
 
-            std::string activity_description = previous_full_name;
+            std::string activity_description = "User: " + previous_username;
 
             if (previous_full_name != full_name)
             {
@@ -6400,7 +6368,7 @@ int main()
 
         // Get the target user's full name and username.
         const char* select_query =
-            "SELECT full_name, username FROM users WHERE user_id = ?";
+            "SELECT username FROM users WHERE user_id = ?";
 
         MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
 
@@ -6429,23 +6397,16 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
-        char full_name_buffer[101]{};
         char username_buffer[51]{};
 
-        unsigned long full_name_length = 0;
         unsigned long username_length = 0;
 
-        MYSQL_BIND select_output[2]{};
+        MYSQL_BIND select_output[1]{};
 
         select_output[0].buffer_type = MYSQL_TYPE_STRING;
-        select_output[0].buffer = full_name_buffer;
-        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
-        select_output[0].length = &full_name_length;
-
-        select_output[1].buffer_type = MYSQL_TYPE_STRING;
-        select_output[1].buffer = username_buffer;
-        select_output[1].buffer_length = sizeof(username_buffer) - 1;
-        select_output[1].length = &username_length;
+        select_output[0].buffer = username_buffer;
+        select_output[0].buffer_length = sizeof(username_buffer) - 1;
+        select_output[0].length = &username_length;
 
         if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
         {
@@ -6462,10 +6423,8 @@ int main()
             return crow::response(404, "User not found");
         }
 
-        full_name_buffer[full_name_length] = '\0';
         username_buffer[username_length] = '\0';
 
-        std::string full_name = full_name_buffer;
         std::string username = username_buffer;
 
         // Generate and hash the initial password.
@@ -6592,8 +6551,7 @@ int main()
             0,
             "",
             "password_reset",
-            "User: " + full_name +
-            " (Username: " + username + ")."
+            "User: " + username
         );
 
         // Return the temporary password only after successful commit.
@@ -6663,7 +6621,7 @@ int main()
 
         // Retrieve the target user's full name and role, and lock their row.
         const char* select_query =
-            "SELECT full_name, username, role FROM users WHERE user_id = ? FOR UPDATE";
+            "SELECT username, role FROM users WHERE user_id = ? FOR UPDATE";
 
         MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
 
@@ -6695,31 +6653,23 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
-        char full_name_buffer[101]{};
         char target_role_buffer[32]{};
-
-        unsigned long full_name_length = 0;
         unsigned long target_role_length = 0;
 
         char username_buffer[51]{};
         unsigned long username_length = 0;
 
-        MYSQL_BIND select_output[3]{};
+        MYSQL_BIND select_output[2]{};
 
         select_output[0].buffer_type = MYSQL_TYPE_STRING;
-        select_output[0].buffer = full_name_buffer;
-        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
-        select_output[0].length = &full_name_length;
+        select_output[0].buffer = username_buffer;
+        select_output[0].buffer_length = sizeof(username_buffer) - 1;
+        select_output[0].length = &username_length;
 
         select_output[1].buffer_type = MYSQL_TYPE_STRING;
-        select_output[1].buffer = username_buffer;
-        select_output[1].buffer_length = sizeof(username_buffer) - 1;
-        select_output[1].length = &username_length;
-
-        select_output[2].buffer_type = MYSQL_TYPE_STRING;
-        select_output[2].buffer = target_role_buffer;
-        select_output[2].buffer_length = sizeof(target_role_buffer) - 1;
-        select_output[2].length = &target_role_length;
+        select_output[1].buffer = target_role_buffer;
+        select_output[1].buffer_length = sizeof(target_role_buffer) - 1;
+        select_output[1].length = &target_role_length;
 
         if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
         {
@@ -6744,11 +6694,9 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        full_name_buffer[full_name_length] = '\0';
         username_buffer[username_length] = '\0';
         target_role_buffer[target_role_length] = '\0';
 
-        std::string full_name = full_name_buffer;
         std::string username = username_buffer;
         std::string target_role = target_role_buffer;
 
@@ -6879,8 +6827,7 @@ int main()
                 0,
                 "",
                 "user_deactivation",
-                full_name +
-                " (Username: " + username + ")."
+                "Username: " + username + "."
             );
         }
 
@@ -6935,7 +6882,7 @@ int main()
         
         // Retrieve the target user's full name and username.
         const char* select_query =
-            "SELECT full_name, username FROM users WHERE user_id = ?";
+            "SELECT username FROM users WHERE user_id = ?";
 
         MYSQL_STMT* select_stmt = mysql_stmt_init(connection);
 
@@ -6965,23 +6912,15 @@ int main()
             return crow::response(500, "Failed to retrieve user");
         }
 
-        char full_name_buffer[101]{};
         char username_buffer[51]{};
-
-        unsigned long full_name_length = 0;
         unsigned long username_length = 0;
 
-        MYSQL_BIND select_output[2]{};
+        MYSQL_BIND select_output[1]{};
 
         select_output[0].buffer_type = MYSQL_TYPE_STRING;
-        select_output[0].buffer = full_name_buffer;
-        select_output[0].buffer_length = sizeof(full_name_buffer) - 1;
-        select_output[0].length = &full_name_length;
-
-        select_output[1].buffer_type = MYSQL_TYPE_STRING;
-        select_output[1].buffer = username_buffer;
-        select_output[1].buffer_length = sizeof(username_buffer) - 1;
-        select_output[1].length = &username_length;
+        select_output[0].buffer = username_buffer;
+        select_output[0].buffer_length = sizeof(username_buffer) - 1;
+        select_output[0].length = &username_length;
 
         if (mysql_stmt_bind_result(select_stmt, select_output) != 0)
         {
@@ -7003,10 +6942,7 @@ int main()
             return crow::response(500, "Failed to retrieve user details");
         }
 
-        full_name_buffer[full_name_length] = '\0';
         username_buffer[username_length] = '\0';
-
-        std::string full_name = full_name_buffer;
         std::string username = username_buffer;
 
         MYSQL_STMT* statement = mysql_stmt_init(connection);
@@ -7061,8 +6997,7 @@ int main()
             0,
             "",
             "user_activation",
-            full_name +
-            " (Username: " + username + ")."
+            "Username: " + username + "."
         );
 
         return crow::response(200, "User activated successfully");
