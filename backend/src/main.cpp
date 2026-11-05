@@ -1191,8 +1191,323 @@ int main()
         return "Bookstore Management System Backend is running.";
     });
 
-    // Trash Endpoint
-    CROW_ROUTE(app, "/trash")([](const crow::request& req)
+    // Login endpoint
+    CROW_ROUTE(app, "/login").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        auto body = crow::json::load(req.body);
+
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
+
+        if (!body.has("username") || !body.has("password"))
+        {
+            return crow::response(400, "Username and password are required");
+        }
+
+        std::string username = body["username"].s();
+        std::string password = body["password"].s();
+
+        if (username.empty() || password.empty())
+        {
+            return crow::response(400, "Username and password cannot be empty");
+        }
+
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize database statement");
+        }
+
+        const char* query =
+            "SELECT user_id, password_hash, role, "
+            "must_change_password "
+            "FROM users WHERE username = ? AND is_active = TRUE";
+
+        if (mysql_stmt_prepare(statement, query, strlen(query)) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare login query");
+        }
+
+        MYSQL_BIND input_bind[1]{};
+
+        input_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        input_bind[0].buffer = username.data();
+        input_bind[0].buffer_length = username.length();
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to bind username");
+        }
+
+        if (mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to execute login query");
+        }
+
+        MYSQL_BIND output_bind[4]{};
+
+        int user_id;
+        char password_hash[256];
+        char role[20];
+        signed char must_change_password;
+
+        unsigned long password_hash_length;
+        unsigned long role_length;
+        my_bool must_change_password_is_null = 0;
+
+        output_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        output_bind[0].buffer = &user_id;
+
+        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[1].buffer = password_hash;
+        output_bind[1].buffer_length = sizeof(password_hash);
+        output_bind[1].length = &password_hash_length;
+
+        output_bind[2].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[2].buffer = role;
+        output_bind[2].buffer_length = sizeof(role);
+        output_bind[2].length = &role_length;
+
+        output_bind[3].buffer_type = MYSQL_TYPE_TINY;
+        output_bind[3].buffer = &must_change_password;
+        output_bind[3].is_unsigned = 0;
+        output_bind[3].is_null = &must_change_password_is_null;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to bind login result");
+        }
+
+        int fetch_result = mysql_stmt_fetch(statement);
+
+        if (fetch_result == MYSQL_NO_DATA)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(401, "Invalid username or password");
+        }
+
+        if (fetch_result != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve user");
+        }
+
+        // Validate returned string lengths before accessing the buffers.
+        if (password_hash_length >= sizeof(password_hash) ||
+            role_length >= sizeof(role))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Invalid user data received");
+        }
+
+        password_hash[password_hash_length] = '\0';
+        role[role_length] = '\0';
+
+        std::string stored_hash(password_hash);
+
+        mysql_stmt_close(statement);
+
+        if (!verifyPassword(password, stored_hash))
+        {
+            return crow::response(401, "Invalid username or password");
+        }
+
+
+        // Generate token
+        std::string session_token = generateSessionToken();
+
+        const char* session_query =
+            "INSERT INTO sessions (user_id, token, expires_at) "
+            "VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))";
+
+        MYSQL_STMT* session_stmt = mysql_stmt_init(connection);
+
+        if (session_stmt == nullptr)
+        {
+            return crow::response(500, "Failed to initialize session statement");
+        }
+
+        if (mysql_stmt_prepare(
+            session_stmt,
+            session_query,
+            static_cast<unsigned long>(strlen(session_query))) != 0)
+        {
+            mysql_stmt_close(session_stmt);
+            return crow::response(500, "Failed to prepare session query");
+        }
+
+        MYSQL_BIND session_bind[2]{};
+
+        session_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        session_bind[0].buffer = &user_id;
+
+        session_bind[1].buffer_type = MYSQL_TYPE_STRING;
+        session_bind[1].buffer = session_token.data();
+        session_bind[1].buffer_length =
+            static_cast<unsigned long>(session_token.length());
+
+        if (mysql_stmt_bind_param(session_stmt, session_bind) != 0)
+        {
+            mysql_stmt_close(session_stmt);
+            return crow::response(500, "Failed to bind session parameters");
+        }
+
+        if (mysql_stmt_execute(session_stmt) != 0)
+        {
+            mysql_stmt_close(session_stmt);
+            return crow::response(500, "Failed to create session");
+        }
+
+        mysql_stmt_close(session_stmt);
+
+        // Log successful login.
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_login",
+            std::string(username) + " logged in."
+        );
+
+
+        crow::json::wvalue response;
+
+        response["message"] = "Login successful";
+        response["user_id"] = user_id;
+        response["username"] = username;
+        response["role"] = std::string(role);
+        response["token"] = session_token;
+        response["must_change_password"] = (must_change_password != 0);
+
+        return crow::response(200, response);
+    });
+
+    // Logout Endpoint
+    CROW_ROUTE(app, "/logout").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id = 0;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        // Retrieve the user's details before deleting the session
+        const char* query =
+            "SELECT username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
+
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize statement");
+        }
+
+        if (mysql_stmt_prepare(
+                statement, query,
+                static_cast<unsigned long>(strlen(query))) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare query");
+        }
+
+        MYSQL_BIND input_bind[1]{};
+
+        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        input_bind[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+            mysql_stmt_execute(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        MYSQL_BIND output_bind[1]{};
+
+        char username[51]{};
+
+        unsigned long username_length = 0;
+
+        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[0].buffer = username;
+        output_bind[0].buffer_length = sizeof(username) - 1;
+        output_bind[0].length = &username_length;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0 ||
+            mysql_stmt_fetch(statement) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve user details");
+        }
+
+        if (username_length >= sizeof(username))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "User details are too long");
+        }
+
+        username[username_length] = '\0';
+
+        mysql_stmt_close(statement);
+
+        // Invalidate the session
+        if (!invalidateSession(connection, token))
+        {
+            return crow::response(500, "Failed to end session");
+        }
+
+        // Record the logout activity
+        logActivity(
+            connection,
+            user_id,
+            0,
+            "",
+            "user_logout",
+            std::string(username) + " logged out."
+        );
+
+        return crow::response(200, "Logged out successfully");
+    });
+
+    // Change password
+    CROW_ROUTE(app, "/change-password").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -1217,387 +1532,282 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
-        if (mustChangePassword(connection, user_id))
+        if (!mustChangePassword(connection, user_id))
         {
-            return crow::response(403, "Password change required");
+            return crow::response(403, "Password change is not required");
         }
 
-        if (role != "admin" && role != "storekeeper")
+        // Retrieve the user's full name and username.
+        const char* user_query =
+            "SELECT username FROM users WHERE user_id = ?";
+
+        MYSQL_STMT* user_stmt = mysql_stmt_init(connection);
+
+        if (user_stmt == nullptr)
         {
-            return crow::response(403, "Access denied");
+            return crow::response(500, "Failed to initialize user lookup");
         }
 
-        if (mysql_query(
-            connection,
-            "SELECT book_id, title, author, isbn, category, "
-            "price, quantity, minimum_stock "
-            "FROM books "
-            "WHERE is_deleted = TRUE") != 0)
+        if (mysql_stmt_prepare(
+            user_stmt,
+            user_query,
+            static_cast<unsigned long>(strlen(user_query))) != 0)
         {
-            return crow::response(500, "Failed to retrieve deleted books");
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to prepare user lookup");
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
+        MYSQL_BIND user_input[1]{};
 
-        if (result == nullptr)
+        user_input[0].buffer_type = MYSQL_TYPE_LONG;
+        user_input[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(user_stmt, user_input) != 0 ||
+            mysql_stmt_execute(user_stmt) != 0)
         {
-            return crow::response(500, "Failed to retrieve query result");
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to retrieve user details");
         }
 
-        crow::json::wvalue deleted_books =
-            crow::json::wvalue::list();
-        int index = 0;
+        char username_buffer[51]{};
 
-        MYSQL_ROW row;
-        while ((row = mysql_fetch_row(result)) != nullptr)
+        unsigned long username_length = 0;
+
+        MYSQL_BIND user_output[1]{};
+
+        user_output[0].buffer_type = MYSQL_TYPE_STRING;
+        user_output[0].buffer = username_buffer;
+        user_output[0].buffer_length = sizeof(username_buffer) - 1;
+        user_output[0].length = &username_length;
+
+        if (mysql_stmt_bind_result(user_stmt, user_output) != 0)
         {
-            deleted_books[index]["book_id"] = std::stoi(row[0]);
-            deleted_books[index]["title"] = row[1];
-            deleted_books[index]["author"] = row[2];
+            mysql_stmt_close(user_stmt);
+            return crow::response(500, "Failed to read user details");
+        }
 
-            if (row[3] == nullptr)
+        int user_fetch_result = mysql_stmt_fetch(user_stmt);
+
+        mysql_stmt_close(user_stmt);
+
+        if (user_fetch_result != 0)
+        {
+            if (user_fetch_result == MYSQL_NO_DATA)
             {
-                deleted_books[index]["isbn"] = nullptr;
-            }
-            else
-            {
-                deleted_books[index]["isbn"] = row[3];
+                return crow::response(404, "User account not found");
             }
 
-            if (row[4] == nullptr)
-            {
-                deleted_books[index]["category"] = nullptr;
-            }
-            else
-            {
-                deleted_books[index]["category"] = row[4];
-            }
-
-            deleted_books[index]["price"] = std::stod(row[5]);
-            deleted_books[index]["quantity"] = std::stoi(row[6]);
-            deleted_books[index]["minimum_stock"] = std::stoi(row[7]);
-
-            index++;
+            return crow::response(500, "Failed to retrieve user details");
         }
 
-        mysql_free_result(result);
+        username_buffer[username_length] = '\0';
 
-        return crow::response(deleted_books);
-    });
+        std::string username = username_buffer;
 
-    // Trash Restore
-    CROW_ROUTE(app, "/books/<int>/restore").methods(crow::HTTPMethod::POST)
-    ([](const crow::request& req, int book_id)
-    {
-        DatabaseConnection db;
+        auto body = crow::json::load(req.body);
 
-        if (!db.isValid())
+        if (!body)
         {
-            return crow::response(500, "Database connection failed");
+            return crow::response(400, "Invalid JSON");
         }
 
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
+        if (!body.has("current_password") ||
+            !body.has("new_password") ||
+            !body.has("confirm_password"))
         {
-            return crow::response(
-                401,
-                "Authentication required"
-            );
+            return crow::response(400, "All password fields are required");
         }
 
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(
-            connection,
-            token,
-            user_id,
-            role))
+        if (body["current_password"].t() != crow::json::type::String ||
+            body["new_password"].t() != crow::json::type::String ||
+            body["confirm_password"].t() != crow::json::type::String)
         {
-            return crow::response(
-                401,
-                "Invalid or expired session"
-            );
+            return crow::response(400, "Password fields must be strings");
         }
 
-        if (mustChangePassword(connection, user_id))
+        std::string current_password = body["current_password"].s();
+        std::string new_password = body["new_password"].s();
+        std::string confirm_password = body["confirm_password"].s();
+
+        if (current_password.empty() ||
+            new_password.empty() ||
+            confirm_password.empty())
         {
-            return crow::response(403, "Password change required");
+            return crow::response(400, "All password fields are required");
         }
 
-        if (role != "admin" &&
-            role != "storekeeper")
+        if (new_password != confirm_password)
         {
-            return crow::response(
-                403,
-                "Access denied"
-            );
+            return crow::response(400, "New passwords do not match");
         }
 
-        // Retrieve title
-        std::string title_query =
-            "SELECT title FROM books "
-            "WHERE book_id = " + std::to_string(book_id) +
-            " AND is_deleted = TRUE";
-
-        if (mysql_query(connection, title_query.c_str()) != 0)
+        if (new_password.length() < 8)
         {
-            return crow::response(
-                500,
-                "Failed to retrieve book details"
-            );
+            return crow::response(400, "Password must be at least 8 characters");
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
-
-        if (result == nullptr)
+        if (current_password == new_password)
         {
-            return crow::response(
-                500,
-                "Failed to retrieve book details"
-            );
+            return crow::response(400, "New password must differ from current password");
         }
 
-        MYSQL_ROW row = mysql_fetch_row(result);
+        // Retrieve the current password hash for this user.
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
 
-        if (row == nullptr)
+        if (statement == nullptr)
         {
-            mysql_free_result(result);
-
-            return crow::response(
-                404,
-                "Deleted book not found"
-            );
+            return crow::response(500, "Failed to initialize database statement");
         }
 
-        std::string title = row[0];
+        const char* select_query =
+            "SELECT password_hash FROM users WHERE user_id = ?";
 
-        mysql_free_result(result);
-
-        std::string query =
-            "UPDATE books "
-            "SET is_deleted = FALSE "
-            "WHERE book_id = " +
-            std::to_string(book_id) +
-            " AND is_deleted = TRUE";
-
-        if (mysql_query(
-            connection,
-            query.c_str()) != 0)
+        if (mysql_stmt_prepare(statement, select_query, strlen(select_query)) != 0)
         {
-            std::cerr << "MySQL error: "
-                  << mysql_error(connection)
-                  << std::endl;
-
-            return crow::response(
-                500,
-                "Failed to restore book"
-            );
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to prepare password query");
         }
 
-        if (mysql_affected_rows(connection) == 0)
+        MYSQL_BIND input_bind[1]{};
+        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
+        input_bind[0].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
+            mysql_stmt_execute(statement) != 0)
         {
-            return crow::response(
-                404,
-                "Deleted book not found"
-            );
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to retrieve password");
         }
 
-        // Log activity
+        char stored_hash[256]{};
+        unsigned long hash_length = 0;
+
+        MYSQL_BIND output_bind[1]{};
+        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        output_bind[0].buffer = stored_hash;
+        output_bind[0].buffer_length = sizeof(stored_hash) - 1;
+        output_bind[0].length = &hash_length;
+
+        if (mysql_stmt_bind_result(statement, output_bind) != 0)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to bind password result");
+        }
+
+        int fetch_result = mysql_stmt_fetch(statement);
+
+        if (fetch_result == MYSQL_NO_DATA)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(404, "User account not found");
+        }
+
+        if (fetch_result != 0 && fetch_result != MYSQL_DATA_TRUNCATED)
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Failed to read password");
+        }
+
+        if (hash_length >= sizeof(stored_hash))
+        {
+            mysql_stmt_close(statement);
+            return crow::response(500, "Stored password hash is too long");
+        }
+
+        stored_hash[hash_length] = '\0';
+        mysql_stmt_close(statement);
+
+        if (!verifyPassword(current_password, std::string(stored_hash)))
+        {
+            return crow::response(401, "Current password is incorrect");
+        }
+
+        std::string new_password_hash = hashPassword(new_password);
+
+        if (new_password_hash.empty())
+        {
+            return crow::response(500, "Failed to hash new password");
+        }
+
+        // Begin transaction.
+        if (mysql_query(connection, "START TRANSACTION") != 0)
+        {
+            return crow::response(500, "Failed to start transaction");
+        }
+
+        // Update password and clear forced-change flag.
+        MYSQL_STMT* update_statement = mysql_stmt_init(connection);
+
+        if (update_statement == nullptr)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to initialize update statement");
+        }
+
+        const char* update_query =
+            "UPDATE users SET password_hash = ?, must_change_password = FALSE "
+            "WHERE user_id = ?";
+
+        if (mysql_stmt_prepare(
+                update_statement, update_query,
+                static_cast<unsigned long>(strlen(update_query))) != 0)
+        {
+            mysql_stmt_close(update_statement);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to prepare password update");
+        }
+
+        unsigned long new_hash_length =
+            static_cast<unsigned long>(new_password_hash.length());
+
+        MYSQL_BIND update_bind[2]{};
+
+        update_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        update_bind[0].buffer = new_password_hash.data();
+        update_bind[0].buffer_length = new_hash_length;
+        update_bind[0].length = &new_hash_length;
+
+        update_bind[1].buffer_type = MYSQL_TYPE_LONG;
+        update_bind[1].buffer = &user_id;
+
+        if (mysql_stmt_bind_param(update_statement, update_bind) != 0 ||
+            mysql_stmt_execute(update_statement) != 0)
+        {
+            mysql_stmt_close(update_statement);
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to update password");
+        }
+
+        mysql_stmt_close(update_statement);
+
+        // Invalidate the session used for this password change.
+        if (!invalidateSession(connection, token))
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to invalidate session");
+        }
+
+        // Commit both operations.
+        if (mysql_query(connection, "COMMIT") != 0)
+        {
+            mysql_query(connection, "ROLLBACK");
+            return crow::response(500, "Failed to complete password change");
+        }
+
+        // Log password change activity.
         logActivity(
             connection,
             user_id,
-            book_id,
-            title,
-            "BOOK_RESTORED",
-            "Restored book \"" + title + "\" from Trash."
+            0,
+            "",
+            "password_change",
+            username + " changed password."
         );
 
-        return crow::response(
-            200,
-            "Book restored successfully"
-        );
+        return crow::response(200, "Password changed successfully");
     });
 
-    // Deletion from trash
-    CROW_ROUTE(app, "/trash/<int>").methods(crow::HTTPMethod::Delete)
-    ([](const crow::request& req, int book_id)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(
-                401,
-                "Authentication required"
-            );
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(
-            connection,
-            token,
-            user_id,
-            role))
-        {
-            return crow::response(
-                401,
-                "Invalid or expired session"
-            );
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(
-                403,
-                "Access denied"
-            );
-        }
-
-        std::string title_query =
-            "SELECT title FROM books "
-            "WHERE book_id = " + std::to_string(book_id) +
-            " AND is_deleted = TRUE";
-
-        if (mysql_query(connection, title_query.c_str()) != 0)
-        {
-            return crow::response(
-                500,
-                "Failed to retrieve book details"
-            );
-        }
-
-        MYSQL_RES* title_result = mysql_store_result(connection);
-
-        if (title_result == nullptr)
-        {
-            return crow::response(
-                500,
-                "Failed to retrieve book details"
-            );
-        }
-
-        MYSQL_ROW title_row = mysql_fetch_row(title_result);
-
-        if (title_row == nullptr)
-        {
-            mysql_free_result(title_result);
-
-            return crow::response(
-                404,
-                "Deleted book not found"
-            );
-        }
-
-        std::string title = title_row[0];
-
-        mysql_free_result(title_result);
-
-        std::string check_query =
-            "SELECT transaction_item_id "
-            "FROM transaction_items "
-            "WHERE book_id = " +
-            std::to_string(book_id) +
-            " LIMIT 1";
-
-        if (mysql_query(
-            connection,
-            check_query.c_str()) != 0)
-        {
-            std::cerr << "MySQL error: "
-                  << mysql_error(connection)
-                  << std::endl;
-
-            return crow::response(
-                500,
-                "Failed to check transaction history"
-            );
-        }
-
-        MYSQL_RES* result =
-            mysql_store_result(connection);
-
-        if (result == nullptr)
-        {
-            return crow::response(
-                500,
-                "Failed to retrieve transaction history"
-            );
-        }
-
-        MYSQL_ROW row = mysql_fetch_row(result);
-
-        bool has_transaction_history = (row != nullptr);
-
-        mysql_free_result(result);
-
-        if (has_transaction_history)
-        {
-            return crow::response(
-                409,
-                "Cannot delete this book because it has transaction history"
-            );
-        }
-
-        std::string query =
-            "DELETE FROM books "
-            "WHERE book_id = " +
-            std::to_string(book_id) +
-            " AND is_deleted = TRUE";
-
-        if (mysql_query(
-            connection,
-            query.c_str()) != 0)
-        {
-            std::cerr << "MySQL error: "
-                  << mysql_error(connection)
-                  << std::endl;
-
-            return crow::response(
-                500,
-                "Failed to delete book"
-            );
-        }
-
-        if (mysql_affected_rows(connection) == 0)
-        {
-            return crow::response(
-                404,
-                "Deleted book not found"
-            );
-        }
-
-        logActivity(
-            connection,
-            user_id,
-            book_id,
-            title,
-            "BOOK_DELETED",
-            "Deleted book \"" + title + "\"."
-        );
-
-        return crow::response(
-            200,
-            "Book deleted"
-        );
-    });
+    // BOOKS PAGE
 
     // Books endpoint
     CROW_ROUTE(app, "/books")([](const crow::request& req)
@@ -1688,6 +1898,7 @@ int main()
         return crow::response(books);
     });
 
+    // Add Book
     CROW_ROUTE(app, "/books").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req)
     {
@@ -2608,103 +2819,9 @@ int main()
             "Book edited successfully"
         );
 
-    }); 
-
-    CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::Delete)
-    ([](const crow::request& req, int book_id)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin" &&
-            role != "storekeeper")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        // Retrieve book title
-        std::string title_query =
-            "SELECT title FROM books "
-            "WHERE book_id = " + std::to_string(book_id) +
-            " AND is_deleted = FALSE";
-
-        if (mysql_query(connection, title_query.c_str()) != 0)
-        {
-            return crow::response(500, "Failed to retrieve book details");
-        }
-
-        MYSQL_RES* result = mysql_store_result(connection);
-
-        if (result == nullptr)
-        {
-            return crow::response(500, "Failed to retrieve book details");
-        }
-
-        MYSQL_ROW row = mysql_fetch_row(result);
-
-        if (row == nullptr)
-        {
-            mysql_free_result(result);
-            return crow::response(404, "Book not found");
-        }
-
-        std::string title = row[0];
-        mysql_free_result(result);
-
-        std::string query =
-            "UPDATE books "
-            "SET is_deleted = TRUE "
-            "WHERE book_id = " +
-            std::to_string(book_id) +
-            " AND is_deleted = FALSE";
-
-        if (mysql_query(connection, query.c_str()) != 0)
-        {
-            return crow::response(500, "Failed to delete book");
-        }
-
-        if (mysql_affected_rows(connection) == 0)
-        {
-            return crow::response(404, "Book not found");
-        }
-
-        logActivity(
-            connection,
-            user_id,
-            book_id,
-            title,
-            "BOOK_TRASHED",
-            "Moved book \"" + title + "\" to Trash."
-        );
-
-        return crow::response(200, "Book deleted successfully");
     });
-    
+
+    // Restock Book
     CROW_ROUTE(app, "/books/<int>/restock").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req, int book_id)
     {
@@ -2883,9 +3000,9 @@ int main()
         );
     });
 
-    // End-of-day setting
-    CROW_ROUTE(app, "/settings/end-of-day")
-    ([](const crow::request& req)
+    // Delete (Trash) Books
+    CROW_ROUTE(app, "/books/<int>").methods(crow::HTTPMethod::Delete)
+    ([](const crow::request& req, int book_id)
     {
         DatabaseConnection db;
 
@@ -2907,127 +3024,6 @@ int main()
 
         if (!authenticateSession(connection, token, user_id, role))
         {
-        return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        MYSQL_STMT* stmt = mysql_stmt_init(connection);
-
-        if (stmt == nullptr)
-        {
-            return crow::response(500, "Failed to prepare database statement");
-        }
-
-        const char* query =
-            "SELECT setting_value FROM settings "
-            "WHERE setting_name = 'end_of_day_time'";
-
-        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
-        {
-            std::cerr << "GET setting prepare failed: "
-              << mysql_stmt_error(stmt) << '\n';
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to prepare setting query");
-        }
-
-        MYSQL_BIND result_bind[1]{};
-        char time_buffer[16]{};
-        unsigned long time_length = 0;
-        my_bool is_null = 0;
-
-        result_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        result_bind[0].buffer = time_buffer;
-        result_bind[0].buffer_length = sizeof(time_buffer);
-        result_bind[0].length = &time_length;
-        result_bind[0].is_null = &is_null;
-
-        if (mysql_stmt_execute(stmt) != 0)
-        {
-            std::cerr << "GET setting execute failed: "
-              << mysql_stmt_error(stmt) << '\n';
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to execute setting query");
-        }
-        
-        if (mysql_stmt_bind_result(stmt, result_bind) != 0)
-        {
-            std::cerr << "GET setting bind result failed: "
-              << mysql_stmt_error(stmt) << '\n';
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to bind setting result");
-        }
-
-        int fetch_status = mysql_stmt_fetch(stmt);
-
-        if (fetch_status == MYSQL_NO_DATA)
-        {
-            mysql_stmt_close(stmt);
-            return crow::response(404, "End-of-day time not found");
-        }
-
-        if (fetch_status != 0)
-        {
-            std::cerr << "GET setting fetch failed: "
-              << mysql_stmt_error(stmt)
-              << " (code " << fetch_status << ")\n";
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to fetch setting");
-        }
-
-        if (is_null)
-        {
-            mysql_stmt_close(stmt);
-            return crow::response(404, "End-of-day time is NULL");
-        }
-
-        std::string saved_time(time_buffer, time_length);
-        mysql_stmt_close(stmt);
-
-        // Return HH:MM to match the HTML time input.
-        if (saved_time.size() >= 5)
-        {
-            saved_time = saved_time.substr(0, 5);
-        }
-
-        crow::json::wvalue response;
-        response["end_of_day_time"] = saved_time;
-
-        return crow::response(response);
-    });
-
-    // Update end-of-day setting
-    CROW_ROUTE(app, "/settings/end-of-day").methods(crow::HTTPMethod::PUT)
-    ([](const crow::request& req)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();  
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
             return crow::response(401, "Invalid or expired session");
         }
 
@@ -3036,136 +3032,74 @@ int main()
             return crow::response(403, "Password change required");
         }
 
-        if (role != "admin")
+        if (role != "admin" &&
+            role != "storekeeper")
         {
             return crow::response(403, "Access denied");
         }
 
-        auto body = crow::json::load(req.body);
+        // Retrieve book title
+        std::string title_query =
+            "SELECT title FROM books "
+            "WHERE book_id = " + std::to_string(book_id) +
+            " AND is_deleted = FALSE";
 
-        if (!body || !body.has("time") ||
-            body["time"].t() != crow::json::type::String)
+        if (mysql_query(connection, title_query.c_str()) != 0)
         {
-            return crow::response(400, "A valid time is required");
-        }
-
-        std::string time = body["time"].s();
-
-        // Require HH:MM format.
-        if (!std::regex_match(time, std::regex(R"(^([01]\d|2[0-3]):[0-5]\d$)")))
-        {
-            return crow::response(400, "Time must be in HH:MM format");
-        }
-
-        // Normalize to HH:MM:SS for the scheduler.
-        std::string normalized_time = time + ":00";
-
-        MYSQL_STMT* stmt = mysql_stmt_init(connection);
-
-        if (stmt == nullptr)
-        {
-            return crow::response(500, "Failed to prepare database statement");
-        }
-
-        const char* query =
-            "UPDATE settings SET setting_value = ? "
-            "WHERE setting_name = 'end_of_day_time'";
-
-        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
-        {
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to prepare settings update");
-        }
-
-        MYSQL_BIND param[1]{};
-        param[0].buffer_type = MYSQL_TYPE_STRING;
-        param[0].buffer = normalized_time.data();
-        param[0].buffer_length =
-            static_cast<unsigned long>(normalized_time.size());
-
-        if (mysql_stmt_bind_param(stmt, param) != 0 ||
-            mysql_stmt_execute(stmt) != 0)
-        {
-            mysql_stmt_close(stmt);
-            return crow::response(500, "Failed to update end-of-day time");
-        }
-
-        my_ulonglong affected_rows = mysql_stmt_affected_rows(stmt);
-        mysql_stmt_close(stmt);
-
-        if (affected_rows == 0)
-        {
-            return crow::response(
-                404,
-                "Setting not found or the time is unchanged"
-            );
-        }
-
-        return crow::response(200, "End-of-day time updated successfully");
-    });
-
-    // Low-stock check -- finds books currently at/below minimum stock.
-    CROW_ROUTE(app, "/stock-check")([](const crow::request& req)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin" && role != "storekeeper" && role != "cashier")
-        {
-            return crow::response(403, "Access denied");
-        }
-        if (mysql_query(connection,
-            "SELECT COUNT(*) FROM books "
-            "WHERE quantity <= minimum_stock "
-            "AND is_deleted = FALSE") != 0)
-        {
-            return crow::response(500, "Failed to check stock");
+            return crow::response(500, "Failed to retrieve book details");
         }
 
         MYSQL_RES* result = mysql_store_result(connection);
 
         if (result == nullptr)
         {
-            return crow::response(500, "Failed to retrieve stock data");
+            return crow::response(500, "Failed to retrieve book details");
         }
 
         MYSQL_ROW row = mysql_fetch_row(result);
-        int low_stock_count = row ? std::stoi(row[0]) : 0;
 
+        if (row == nullptr)
+        {
+            mysql_free_result(result);
+            return crow::response(404, "Book not found");
+        }
+
+        std::string title = row[0];
         mysql_free_result(result);
 
-        crow::json::wvalue response;
-        response["low_stock_count"] = low_stock_count;
+        std::string query =
+            "UPDATE books "
+            "SET is_deleted = TRUE "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = FALSE";
 
-        return crow::response(response);
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to delete book");
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(404, "Book not found");
+        }
+
+        logActivity(
+            connection,
+            user_id,
+            book_id,
+            title,
+            "BOOK_TRASHED",
+            "Moved book \"" + title + "\" to Trash."
+        );
+
+        return crow::response(200, "Book deleted successfully");
     });
 
-    // Generate a current stock report
-    CROW_ROUTE(app, "/stock-report")([](const crow::request& req)
+    // TRASH PAGE
+
+    // Get books in trash
+    CROW_ROUTE(app, "/trash")([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -3200,50 +3134,67 @@ int main()
             return crow::response(403, "Access denied");
         }
 
-        const char* query =
-            "SELECT book_id, title, quantity, minimum_stock, "
-            "CASE WHEN quantity <= 0 THEN 'Out of stock' "
-            "ELSE 'Low stock' END AS stock_status "
+        if (mysql_query(
+            connection,
+            "SELECT book_id, title, author, isbn, category, "
+            "price, quantity, minimum_stock "
             "FROM books "
-            "WHERE (quantity <= 0 OR quantity <= minimum_stock) "
-            "AND is_deleted = FALSE "
-            "ORDER BY quantity ASC, title ASC";
-
-        if (mysql_query(connection, query) != 0)
+            "WHERE is_deleted = TRUE") != 0)
         {
-            return crow::response(500, "Failed to generate stock report");
+            return crow::response(500, "Failed to retrieve deleted books");
         }
 
         MYSQL_RES* result = mysql_store_result(connection);
 
         if (result == nullptr)
         {
-            return crow::response(500, "Failed to retrieve stock report");
+            return crow::response(500, "Failed to retrieve query result");
         }
 
-        crow::json::wvalue report;
-        report["title"] = "Stock Status Report";
-
+        crow::json::wvalue deleted_books =
+            crow::json::wvalue::list();
         int index = 0;
-        MYSQL_ROW row;
 
+        MYSQL_ROW row;
         while ((row = mysql_fetch_row(result)) != nullptr)
         {
-            report["books"][index]["book_id"] = std::stoi(row[0]);
-            report["books"][index]["title"] = row[1] ? row[1] : "";
-            report["books"][index]["quantity"] = std::stoi(row[2]);
-            report["books"][index]["minimum_stock"] = std::stoi(row[3]);
-            report["books"][index]["status"] = row[4] ? row[4] : "";
+            deleted_books[index]["book_id"] = std::stoi(row[0]);
+            deleted_books[index]["title"] = row[1];
+            deleted_books[index]["author"] = row[2];
+
+            if (row[3] == nullptr)
+            {
+                deleted_books[index]["isbn"] = nullptr;
+            }
+            else
+            {
+                deleted_books[index]["isbn"] = row[3];
+            }
+
+            if (row[4] == nullptr)
+            {
+                deleted_books[index]["category"] = nullptr;
+            }
+            else
+            {
+                deleted_books[index]["category"] = row[4];
+            }
+
+            deleted_books[index]["price"] = std::stod(row[5]);
+            deleted_books[index]["quantity"] = std::stoi(row[6]);
+            deleted_books[index]["minimum_stock"] = std::stoi(row[7]);
+
             index++;
         }
 
         mysql_free_result(result);
 
-        return crow::response(report);
+        return crow::response(deleted_books);
     });
 
-    // Retrieve the saved automatic daily reports
-    CROW_ROUTE(app, "/daily-stock-report")([](const crow::request& req)
+    // Restore books in trash
+    CROW_ROUTE(app, "/books/<int>/restore").methods(crow::HTTPMethod::POST)
+    ([](const crow::request& req, int book_id)
     {
         DatabaseConnection db;
 
@@ -3257,15 +3208,25 @@ int main()
 
         if (token.empty())
         {
-            return crow::response(401, "Authentication required");
+            return crow::response(
+                401,
+                "Authentication required"
+            );
         }
 
         int user_id;
         std::string role;
 
-        if (!authenticateSession(connection, token, user_id, role))
+        if (!authenticateSession(
+            connection,
+            token,
+            user_id,
+            role))
         {
-            return crow::response(401, "Invalid or expired session");
+            return crow::response(
+                401,
+                "Invalid or expired session"
+            );
         }
 
         if (mustChangePassword(connection, user_id))
@@ -3273,932 +3234,281 @@ int main()
             return crow::response(403, "Password change required");
         }
 
-        if (role != "cashier")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        // Retrieve the latest report.
-        const char* report_query =
-            "SELECT report_id, report_date, created_at "
-            "FROM daily_stock_reports "
-            "ORDER BY created_at DESC, report_id DESC "
-            "LIMIT 1";
-
-        if (mysql_query(connection, report_query) != 0)
-        {
-            std::cerr << "Failed to retrieve daily sales report: "
-                    << mysql_error(connection) << '\n';
-            return crow::response(500, "Failed to retrieve daily sales report");
-        }
-
-        MYSQL_RES* report_result = mysql_store_result(connection);
-
-        if (report_result == nullptr)
-        {
-            return crow::response(500, "Failed to retrieve report data");
-        }
-
-        MYSQL_ROW report_row = mysql_fetch_row(report_result);
-
-        if (report_row == nullptr)
-        {
-            mysql_free_result(report_result);
-
-            crow::json::wvalue response;
-            response["message"] = "No daily sales report is available yet.";
-
-            return crow::response(response);
-        }
-
-        int report_id = std::stoi(report_row[0]);
-
-        crow::json::wvalue response;
-
-        response["report_id"] = report_id;
-        response["report_date"] = report_row[1] ? report_row[1] : "";
-        response["created_at"] = report_row[2] ? report_row[2] : "";
-
-        mysql_free_result(report_result);
-
-        // Retrieve the individual book sales rows.
-        const char* items_query =
-            "SELECT book_id, book_title, copies_sold, unit_price, revenue "
-            "FROM daily_sales_report_items "
-            "WHERE report_id = ? "
-            "ORDER BY book_title ASC, unit_price ASC";
-
-        MYSQL_STMT* item_stmt = mysql_stmt_init(connection);
-
-        if (item_stmt == nullptr)
-        {
-            return crow::response(500, "Failed to initialize report items query");
-        }
-
-        if (mysql_stmt_prepare(
-                item_stmt,
-                items_query,
-                static_cast<unsigned long>(strlen(items_query))) != 0)
-        {
-            std::cerr << "Failed to prepare report items query: "
-                    << mysql_stmt_error(item_stmt) << '\n';
-            mysql_stmt_close(item_stmt);
-            return crow::response(500, "Failed to prepare report items query");
-        }
-
-        MYSQL_BIND input_param[1]{};
-
-        input_param[0].buffer_type = MYSQL_TYPE_LONG;
-        input_param[0].buffer = &report_id;
-
-        if (mysql_stmt_bind_param(item_stmt, input_param) != 0 ||
-            mysql_stmt_execute(item_stmt) != 0)
-        {
-            std::cerr << "Failed to retrieve report items: "
-                    << mysql_stmt_error(item_stmt) << '\n';
-            mysql_stmt_close(item_stmt);
-            return crow::response(500, "Failed to retrieve report items");
-        }
-
-        MYSQL_BIND output[5]{};
-
-        int book_id = 0;
-        int copies_sold = 0;
-        double unit_price = 0.0;
-        double revenue = 0.0;
-
-        char book_title[256]{};
-
-        unsigned long title_length = 0;
-        my_bool title_is_null = 0;
-
-        output[0].buffer_type = MYSQL_TYPE_LONG;
-        output[0].buffer = &book_id;
-
-        output[1].buffer_type = MYSQL_TYPE_STRING;
-        output[1].buffer = book_title;
-        output[1].buffer_length = sizeof(book_title);
-        output[1].length = &title_length;
-        output[1].is_null = &title_is_null;
-
-        output[2].buffer_type = MYSQL_TYPE_LONG;
-        output[2].buffer = &copies_sold;
-
-        output[3].buffer_type = MYSQL_TYPE_DOUBLE;
-        output[3].buffer = &unit_price;
-
-        output[4].buffer_type = MYSQL_TYPE_DOUBLE;
-        output[4].buffer = &revenue;
-
-        if (mysql_stmt_bind_result(item_stmt, output) != 0)
-        {
-            std::cerr << "Failed to bind report item results: "
-                    << mysql_stmt_error(item_stmt) << '\n';
-            mysql_stmt_close(item_stmt);
-            return crow::response(500, "Failed to bind report item results");
-        }
-
-        crow::json::wvalue items;
-
-        int index = 0;
-        int total_copies = 0;
-        double total_revenue = 0.0;
-
-        int fetch_status;
-
-        while ((fetch_status = mysql_stmt_fetch(item_stmt)) == 0 ||
-               fetch_status == MYSQL_DATA_TRUNCATED)
-        {
-            items[index]["book_id"] = book_id;
-
-            items[index]["book_title"] =
-                title_is_null ? "Unknown title" :
-                std::string(book_title, title_length);
-
-            items[index]["copies_sold"] = copies_sold;
-            items[index]["unit_price"] = unit_price;
-            items[index]["revenue"] = revenue;
-
-            total_copies += copies_sold;
-            total_revenue += revenue;
-
-            index++;
-        }
-
-        if (fetch_status != MYSQL_NO_DATA)
-        {
-            std::cerr << "Failed while fetching report items: "
-                    << mysql_stmt_error(item_stmt) << '\n';
-            mysql_stmt_close(item_stmt);
-            return crow::response(500, "Failed to read report items");
-        }
-
-        mysql_stmt_close(item_stmt);
-
-        response["items"] = std::move(items);
-        response["total_copies"] = total_copies;
-        response["total_revenue"] = total_revenue;
-
-        return crow::response(response);
-    });
-
-    // Sales Summary Report
-    CROW_ROUTE(app, "/reports/sales-summary").methods(crow::HTTPMethod::GET)
-    ([](const crow::request& req)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        // Read optional date filters.
-        char* start_date_param = req.url_params.get("start_date");
-        char* end_date_param = req.url_params.get("end_date");
-
-        std::string start_date = start_date_param ? start_date_param : "";
-
-        std::string end_date = end_date_param ? end_date_param : "";
-
-        auto is_valid_date = [](const std::string& date) -> bool
-        {
-            if (date.size() != 10 ||
-                date[4] != '-' ||
-                date[7] != '-')
-            {
-                return false;
-            }
-
-            for (int i = 0; i < 10; ++i)
-            {
-                if (i == 4 || i == 7)
-                    continue;
-
-                if (!std::isdigit(
-                    static_cast<unsigned char>(date[i])))
-                {
-                    return false;
-                }
-            }
-
-            int year = std::stoi(date.substr(0, 4));
-            int month = std::stoi(date.substr(5, 2));
-            int day = std::stoi(date.substr(8, 2));
-
-            if (year < 1000 || year > 9999 ||
-                month < 1 || month > 12)
-            {
-                return false;
-            }
-
-            const int days_in_month[] =
-            {
-                31, 28, 31, 30, 31, 30,
-                31, 31, 30, 31, 30, 31
-            };
-
-            int max_day = days_in_month[month - 1];
-
-            bool leap_year =
-                (year % 400 == 0) ||
-                (year % 4 == 0 && year % 100 != 0);
-
-            if (month == 2 && leap_year)
-                max_day = 29;
-
-                return day >= 1 && day <= max_day;
-        };
-
-        if ((!start_date.empty() && !is_valid_date(start_date)) ||
-            (!end_date.empty() && !is_valid_date(end_date)))
+        if (role != "admin" &&
+            role != "storekeeper")
         {
             return crow::response(
-                400,
-                "Dates must be valid and use YYYY-MM-DD"
+                403,
+                "Access denied"
             );
         }
 
-        if (!start_date.empty() &&
-            !end_date.empty() &&
-            start_date > end_date)
+        // Retrieve title
+        std::string title_query =
+            "SELECT title FROM books "
+            "WHERE book_id = " + std::to_string(book_id) +
+            " AND is_deleted = TRUE";
+
+        if (mysql_query(connection, title_query.c_str()) != 0)
         {
             return crow::response(
-                400,
-                "start_date cannot be after end_date"
+                500,
+                "Failed to retrieve book details"
             );
-        }
-
-        std::string date_filter;
-
-        if (!start_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date >= '" +
-                start_date + " 00:00:00'";
-        }
-
-        if (!end_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date < DATE_ADD('" +
-                end_date + "', INTERVAL 1 DAY)";
-        }
-
-            // Generate sales summary
-            std::string summary_query =
-                "SELECT "
-                "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
-                "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
-                "FROM transaction_items ti "
-                "JOIN transactions t "
-                "ON t.transaction_id = ti.transaction_id "
-                "WHERE 1 = 1" +
-                date_filter;
-
-        if (mysql_query(connection, summary_query.c_str()) != 0)
-        {
-            return crow::response(500, "Failed to generate sales summary");
         }
 
         MYSQL_RES* result = mysql_store_result(connection);
 
         if (result == nullptr)
         {
-            return crow::response(500, "Failed to retrieve sales summary");
+            return crow::response(
+                500,
+                "Failed to retrieve book details"
+            );
         }
 
         MYSQL_ROW row = mysql_fetch_row(result);
 
-        crow::json::wvalue report;
+        if (row == nullptr)
+        {
+            mysql_free_result(result);
 
-        report["total_revenue"] =
-            row && row[0] ? std::stod(row[0]) : 0.0;
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
 
-        report["gross_profit"] =
-            row && row[1] ? std::stod(row[1]) : 0.0;
+        std::string title = row[0];
 
         mysql_free_result(result);
-
-        // Return daily revenue and gross profit for charting.
-        std::string daily_query =
-            "SELECT "
-            "DATE(t.transaction_date), "
-            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
-            "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
-            "FROM transaction_items ti "
-            "JOIN transactions t "
-            "ON t.transaction_id = ti.transaction_id "
-            "WHERE 1 = 1" +
-            date_filter +
-            " GROUP BY DATE(t.transaction_date) "
-            "ORDER BY DATE(t.transaction_date) ASC";
-
-        if (mysql_query(connection, daily_query.c_str()) != 0)
-        {
-            return crow::response(500, "Failed to generate daily sales data");
-        }
-
-        result = mysql_store_result(connection);
-
-        if (result == nullptr)
-        {
-            return crow::response(500, "Failed to retrieve daily sales data");
-        }
-
-        crow::json::wvalue daily_sales;
-        int index = 0;
-
-        while ((row = mysql_fetch_row(result)) != nullptr)
-        {
-            daily_sales[index]["date"] = row[0] ? row[0] : "";
-
-            daily_sales[index]["revenue"] =
-                row[1] ? std::stod(row[1]) : 0.0;
-
-            daily_sales[index]["gross_profit"] =
-                row[2] ? std::stod(row[2]) : 0.0;
-
-            ++index;
-        }
-
-        mysql_free_result(result);
-
-        report["daily_sales"] = std::move(daily_sales);
-
-        return crow::response(report);
-    });
-
-    // Best selling books by Category
-    CROW_ROUTE(app, "/reports/best-sellers/categories").methods(crow::HTTPMethod::GET)
-    ([](const crow::request& req)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        // Read optional filters.
-        char* start_date_param = req.url_params.get("start_date");
-        char* end_date_param = req.url_params.get("end_date");
-        char* sort_param = req.url_params.get("sort_by");
-
-        std::string start_date = start_date_param ? start_date_param : "";
-
-        std::string end_date = end_date_param ? end_date_param : "";
-
-        std::string sort_by = sort_param ? sort_param : "quantity";
-
-        // Validate dates, including actual calendar days.
-        auto is_valid_date = [](const std::string& date) -> bool
-        {
-            if (date.size() != 10 ||
-                date[4] != '-' ||
-                date[7] != '-')
-            {
-                return false;
-            }
-
-            for (int i = 0; i < 10; ++i)
-            {
-                if (i == 4 || i == 7)
-                    continue;
-
-                if (!std::isdigit(
-                    static_cast<unsigned char>(date[i])))
-                {
-                    return false;
-                }
-            }
-
-            int year = std::stoi(date.substr(0, 4));
-            int month = std::stoi(date.substr(5, 2));
-            int day = std::stoi(date.substr(8, 2));
-
-            if (year < 1000 || year > 9999 ||
-                month < 1 || month > 12)
-            {
-                return false;
-            }
-
-            const int days_in_month[] =
-            {
-                31, 28, 31, 30, 31, 30,
-                31, 31, 30, 31, 30, 31
-            };
-
-            int max_day = days_in_month[month - 1];
-
-            bool leap_year =
-                (year % 400 == 0) ||
-                (year % 4 == 0 && year % 100 != 0);
-
-            if (month == 2 && leap_year)
-            {
-                max_day = 29;
-            }
-
-            return day >= 1 && day <= max_day;
-        };
-
-        if ((!start_date.empty() && !is_valid_date(start_date)) ||
-            (!end_date.empty() && !is_valid_date(end_date)))
-        {
-            return crow::response(
-                400,
-                "Dates must be valid and use YYYY-MM-DD"
-            );
-        }
-
-        if (!start_date.empty() &&
-            !end_date.empty() &&
-            start_date > end_date)
-        {
-            return crow::response(
-                400,
-                "start_date cannot be after end_date"
-            );
-        }
-
-        // Accept only supported sorting options.
-        if (sort_by != "quantity" &&
-            sort_by != "revenue" &&
-            sort_by != "profit")
-        {
-            return crow::response(
-                400,
-                "sort_by must be quantity, revenue, or profit"
-            );
-        }
-
-        // Construct the date filter.
-        std::string date_filter;
-
-        if (!start_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date >= '" +
-                start_date + " 00:00:00'";
-        }
-
-        if (!end_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date < DATE_ADD('" +
-                end_date + "', INTERVAL 1 DAY)";
-        }
-
-        // Group missing or blank categories together.
-        const std::string category_expression =
-            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized')";
-
-        std::string order_by;
-
-        if (sort_by == "revenue")
-        {
-            order_by =
-                "SUM(ti.quantity * ti.unit_price) DESC, " +
-                category_expression + " ASC";
-        }
-        else if (sort_by == "profit")
-        {
-            order_by =
-                "SUM(CASE "
-                "WHEN ti.cost_price IS NOT NULL "
-                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
-                "ELSE 0 END) DESC, " +
-                category_expression + " ASC";
-        }
-        else
-        {
-            order_by =
-                "SUM(ti.quantity) DESC, " +
-                category_expression + " ASC";
-        }
 
         std::string query =
-            "SELECT " + category_expression + ", "
-            "COALESCE(SUM(ti.quantity), 0), "
-            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
-            "COALESCE(SUM("
-                "CASE WHEN ti.cost_price IS NOT NULL "
-                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
-                "ELSE 0 END"
-            "), 0), "
-            "COALESCE(SUM("
-                "CASE WHEN ti.cost_price IS NULL "
-                "THEN ti.quantity ELSE 0 END"
-            "), 0) "
-            "FROM transaction_items ti "
-            "JOIN transactions t "
-            "ON t.transaction_id = ti.transaction_id "
-            "JOIN books b "
-            "ON b.book_id = ti.book_id "
-            "WHERE b.is_deleted = FALSE" +
-            date_filter +
-            " GROUP BY " + category_expression +
-            " ORDER BY " + order_by;
+            "UPDATE books "
+            "SET is_deleted = FALSE "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = TRUE";
 
-        if (mysql_query(connection, query.c_str()) != 0)
-        {
-            std::cerr << "Category sales report SQL error: "
-              << mysql_error(connection) << std::endl;
-
-            return crow::response(
-                500,
-                "Failed to generate category sales report"
-            );
-        }
-
-        MYSQL_RES* result = mysql_store_result(connection);
-
-        if (result == nullptr)
-        {
-            return crow::response(
-                500,
-                "Failed to retrieve category sales report"
-            );
-        }
-
-        crow::json::wvalue report;
-        crow::json::wvalue categories;
-
-        int index = 0;
-        MYSQL_ROW row;
-
-        while ((row = mysql_fetch_row(result)) != nullptr)
-        {
-            categories[index]["category"] =
-                row[0] ? row[0] : "Uncategorized";
-
-            categories[index]["copies_sold"] =
-                row[1] ? std::stoi(row[1]) : 0;
-
-            categories[index]["total_revenue"] =
-                row[2] ? std::stod(row[2]) : 0.0;
-
-            categories[index]["gross_profit"] =
-                row[3] ? std::stod(row[3]) : 0.0;
-
-            categories[index]["copies_with_unknown_cost"] =
-                row[4] ? std::stoi(row[4]) : 0;
-
-            ++index;
-        }
-
-        mysql_free_result(result);
-
-        report["sort_by"] = sort_by;
-        report["categories"] = std::move(categories);
-
-        return crow::response(report);
-    });
-
-    // Best Selling books by Books
-    CROW_ROUTE(app, "/reports/best-sellers/books").methods(crow::HTTPMethod::GET)
-    ([](const crow::request& req)
-    {
-        DatabaseConnection db;
-
-        if (!db.isValid())
-        {
-            return crow::response(500, "Database connection failed");
-        }
-
-        MYSQL* connection = db.get();
-        std::string token = getSessionToken(req);
-
-        if (token.empty())
-        {
-            return crow::response(401, "Authentication required");
-        }
-
-        int user_id;
-        std::string role;
-
-        if (!authenticateSession(connection, token, user_id, role))
-        {
-            return crow::response(401, "Invalid or expired session");
-        }
-
-        if (mustChangePassword(connection, user_id))
-        {
-            return crow::response(403, "Password change required");
-        }
-
-        if (role != "admin")
-        {
-            return crow::response(403, "Access denied");
-        }
-
-        // Read query parameters.
-        char* category_param = req.url_params.get("category");
-        char* start_date_param = req.url_params.get("start_date");
-        char* end_date_param = req.url_params.get("end_date");
-        char* sort_param = req.url_params.get("sort_by");
-        char* limit_param = req.url_params.get("limit");
-
-        std::string category = category_param ? category_param : "";
-        std::string start_date = start_date_param ? start_date_param : "";
-        std::string end_date = end_date_param ? end_date_param : "";
-        std::string sort_by = sort_param ? sort_param : "quantity";
-        int limit = 10;
-
-        if (limit_param != nullptr)
-        {
-            try
-            {
-                std::size_t pos = 0;
-                int parsed_limit = std::stoi(limit_param, &pos);
-
-                if (pos != std::string(limit_param).size() ||
-                    parsed_limit < 1 ||
-                    parsed_limit > 100)
-                {
-                    return crow::response(
-                        400,
-                        "limit must be an integer between 1 and 100"
-                    );
-                }
-
-                limit = parsed_limit;
-            }
-            catch (const std::exception&)
-            {
-                return crow::response(
-                    400,
-                    "limit must be an integer between 1 and 100"
-                );
-            }
-        }
-
-        if (sort_by != "quantity" &&
-            sort_by != "revenue" &&
-            sort_by != "profit")
-        {
-            return crow::response(
-            400,
-            "sort_by must be quantity, revenue or profit"
-            );
-        }
-
-        // Validate dates.
-        auto is_valid_date = [](const std::string& date) -> bool
-        {
-            if (date.size() != 10 ||
-                date[4] != '-' ||
-                date[7] != '-')
-            {
-                return false;
-            }
-
-            for (int i = 0; i < 10; ++i)
-            {
-                if (i == 4 || i == 7)
-                    continue;
-
-                if (!std::isdigit(
-                    static_cast<unsigned char>(date[i])))
-                {
-                    return false;
-                }
-            }
-
-            int year = std::stoi(date.substr(0, 4));
-            int month = std::stoi(date.substr(5, 2));
-            int day = std::stoi(date.substr(8, 2));
-
-            if (year < 1000 || year > 9999 ||
-                month < 1 || month > 12)
-            {
-                return false;
-            }
-
-            const int days_in_month[] =
-            {
-                31, 28, 31, 30, 31, 30,
-                31, 31, 30, 31, 30, 31
-            };
-
-            int max_day = days_in_month[month - 1];
-
-            bool leap_year =
-                (year % 400 == 0) ||
-                (year % 4 == 0 && year % 100 != 0);
-
-            if (month == 2 && leap_year)
-            {
-                max_day = 29;
-            }
-
-            return day >= 1 && day <= max_day;
-        };
-
-        if ((!start_date.empty() && !is_valid_date(start_date)) ||
-            (!end_date.empty() && !is_valid_date(end_date)))
-        {
-            return crow::response(
-                400,
-                "Dates must be valid and use YYYY-MM-DD"
-            );
-        }
-
-        if (!start_date.empty() &&
-            !end_date.empty() &&
-            start_date > end_date)
-        {
-            return crow::response(
-                400,
-                "start_date cannot be after end_date"
-            );
-        }
-
-        // Build the date filter.
-        std::string date_filter;
-
-        if (!start_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date >= '" +
-                start_date + " 00:00:00'";
-        }
-
-        if (!end_date.empty())
-        {
-            date_filter +=
-                " AND t.transaction_date < DATE_ADD('" +
-                end_date + "', INTERVAL 1 DAY)";
-        }
-
-        // Escape the category using the active MySQL connection.
-        std::string escaped_category(category.size() * 2 + 1, '\0');
-
-        unsigned long escaped_length = mysql_real_escape_string(
+        if (mysql_query(
             connection,
-            escaped_category.data(),
-            category.c_str(),
-            static_cast<unsigned long>(category.length())
+            query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to restore book"
+            );
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
+
+        // Log activity
+        logActivity(
+            connection,
+            user_id,
+            book_id,
+            title,
+            "BOOK_RESTORED",
+            "Restored book \"" + title + "\" from Trash."
         );
 
-        escaped_category.resize(escaped_length);
+        return crow::response(
+            200,
+            "Book restored successfully"
+        );
+    });
 
-        // Choose the sort expression.
-        std::string order_by;
+    // Delete from trash
+    CROW_ROUTE(app, "/trash/<int>").methods(crow::HTTPMethod::Delete)
+    ([](const crow::request& req, int book_id)
+    {
+        DatabaseConnection db;
 
-        if (sort_by == "revenue")
+        if (!db.isValid())
         {
-            order_by = "total_revenue DESC, ti.book_id ASC";
+            return crow::response(500, "Database connection failed");
         }
 
-        else if (sort_by == "profit")
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
         {
-            order_by = "gross_profit DESC, ti.book_id ASC";
-        }
-
-        else
-        {
-            order_by = "copies_sold DESC, ti.book_id ASC";
-        }
-
-        // Build the SQL query.
-        std::string query =
-            "SELECT "
-            "ti.book_id, "
-            "COALESCE(b.title, 'Unknown book'), "
-            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized') AS category, "
-            "COALESCE(SUM(ti.quantity), 0) AS copies_sold, "
-            "COALESCE(SUM(ti.quantity * ti.unit_price), 0) AS total_revenue, "
-            "COALESCE(SUM("
-                "CASE WHEN ti.cost_price IS NOT NULL "
-                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
-                "ELSE 0 END"
-            "), 0) AS gross_profit, "
-            "COALESCE(SUM("
-                "CASE WHEN ti.cost_price IS NULL "
-                "THEN ti.quantity ELSE 0 END"
-            "), 0) AS copies_with_unknown_cost "
-            "FROM transaction_items ti "
-            "JOIN transactions t "
-            "ON t.transaction_id = ti.transaction_id "
-            "JOIN books b "
-            "ON b.book_id = ti.book_id "
-            "WHERE b.is_deleted = FALSE " +
-            (category.empty()
-                ? std::string("")
-                : "AND COALESCE(NULLIF(TRIM(b.category), ''), "
-                "'Uncategorized') = '" + escaped_category + "' ") +
-            date_filter +
-            " GROUP BY ti.book_id, b.title "
-            " ORDER BY " + order_by +
-            " LIMIT " + std::to_string(limit);
-
-        // Execute the query.
-        if (mysql_query(connection, query.c_str()) != 0)
-        {
-            std::cerr << "Best-selling books SQL error: "
-                    << mysql_error(connection) << std::endl;
-
             return crow::response(
-                500,
-                "Failed to generate best-selling books report"
+                401,
+                "Authentication required"
             );
         }
 
-        MYSQL_RES* result = mysql_store_result(connection);
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(
+            connection,
+            token,
+            user_id,
+            role))
+        {
+            return crow::response(
+                401,
+                "Invalid or expired session"
+            );
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(
+                403,
+                "Access denied"
+            );
+        }
+
+        std::string title_query =
+            "SELECT title FROM books "
+            "WHERE book_id = " + std::to_string(book_id) +
+            " AND is_deleted = TRUE";
+
+        if (mysql_query(connection, title_query.c_str()) != 0)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve book details"
+            );
+        }
+
+        MYSQL_RES* title_result = mysql_store_result(connection);
+
+        if (title_result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve book details"
+            );
+        }
+
+        MYSQL_ROW title_row = mysql_fetch_row(title_result);
+
+        if (title_row == nullptr)
+        {
+            mysql_free_result(title_result);
+
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
+
+        std::string title = title_row[0];
+
+        mysql_free_result(title_result);
+
+        std::string check_query =
+            "SELECT transaction_item_id "
+            "FROM transaction_items "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " LIMIT 1";
+
+        if (mysql_query(
+            connection,
+            check_query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to check transaction history"
+            );
+        }
+
+        MYSQL_RES* result =
+            mysql_store_result(connection);
 
         if (result == nullptr)
         {
             return crow::response(
                 500,
-                "Failed to retrieve best-selling books report"
+                "Failed to retrieve transaction history"
             );
         }
 
-        crow::json::wvalue report;
-        crow::json::wvalue::list books;
+        MYSQL_ROW row = mysql_fetch_row(result);
 
-        int index = 0;
-        MYSQL_ROW row;
-
-        while ((row = mysql_fetch_row(result)) != nullptr)
-        {
-            crow::json::wvalue book;
-
-            book["book_id"] = row[0] ? std::stoi(row[0]) : 0;
-            book["title"] = row[1] ? row[1] : "Unknown book";
-            book["category"] = row[2] ? row[2] : "Uncategorized";
-            book["copies_sold"] = row[3] ? std::stoi(row[3]) : 0;
-            book["total_revenue"] = row[4] ? std::stod(row[4]) : 0.0;
-            book["gross_profit"] = row[5] ? std::stod(row[5]) : 0.0;
-            book["copies_with_unknown_cost"] = row[6] ? std::stoi(row[6]) : 0;
-
-            books.push_back(std::move(book));
-        }
+        bool has_transaction_history = (row != nullptr);
 
         mysql_free_result(result);
 
-        report["category"] = category;
-        report["sort_by"] = sort_by;
-        report["books"] = std::move(books);
+        if (has_transaction_history)
+        {
+            return crow::response(
+                409,
+                "Cannot delete this book because it has transaction history"
+            );
+        }
 
-        return crow::response(report);
+        std::string query =
+            "DELETE FROM books "
+            "WHERE book_id = " +
+            std::to_string(book_id) +
+            " AND is_deleted = TRUE";
+
+        if (mysql_query(
+            connection,
+            query.c_str()) != 0)
+        {
+            std::cerr << "MySQL error: "
+                  << mysql_error(connection)
+                  << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to delete book"
+            );
+        }
+
+        if (mysql_affected_rows(connection) == 0)
+        {
+            return crow::response(
+                404,
+                "Deleted book not found"
+            );
+        }
+
+        logActivity(
+            connection,
+            user_id,
+            book_id,
+            title,
+            "BOOK_DELETED",
+            "Deleted book \"" + title + "\"."
+        );
+
+        return crow::response(
+            200,
+            "Book deleted"
+        );
     });
 
-    // Sales / Transactions
+    // TRANSACTIONS PAGE 
+
+    // Transactions endpoint
     CROW_ROUTE(app, "/transactions").methods(crow::HTTPMethod::POST)
     ([](const crow::request& req)
     {
@@ -5005,6 +4315,7 @@ int main()
         );
     });
 
+    // NOTIFICATIONS PAGE
 
     // Notifications
     CROW_ROUTE(app, "/notifications")([](const crow::request& req)
@@ -5164,9 +4475,10 @@ int main()
         return crow::response(response);
     });
 
-    // Login endpoint
-    CROW_ROUTE(app, "/login").methods(crow::HTTPMethod::POST)
-    ([](const crow::request& req)
+    // REPORTS PAGE
+
+    // Low-stock check -- finds books currently at/below minimum stock.
+    CROW_ROUTE(app, "/stock-check")([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -5176,205 +4488,335 @@ int main()
         }
 
         MYSQL* connection = db.get();
-        auto body = crow::json::load(req.body);
-
-        if (!body)
+        std::string token = getSessionToken(req);
+        if (token.empty())
         {
-            return crow::response(400, "Invalid JSON");
+            return crow::response(401, "Authentication required");
         }
 
-        if (!body.has("username") || !body.has("password"))
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
         {
-            return crow::response(400, "Username and password are required");
+            return crow::response(401, "Invalid or expired session");
         }
 
-        std::string username = body["username"].s();
-        std::string password = body["password"].s();
-
-        if (username.empty() || password.empty())
+        if (mustChangePassword(connection, user_id))
         {
-            return crow::response(400, "Username and password cannot be empty");
+            return crow::response(403, "Password change required");
         }
 
-        MYSQL_STMT* statement = mysql_stmt_init(connection);
-
-        if (statement == nullptr)
+        if (role != "admin" && role != "storekeeper" && role != "cashier")
         {
-            return crow::response(500, "Failed to initialize database statement");
+            return crow::response(403, "Access denied");
+        }
+        if (mysql_query(connection,
+            "SELECT COUNT(*) FROM books "
+            "WHERE quantity <= minimum_stock "
+            "AND is_deleted = FALSE") != 0)
+        {
+            return crow::response(500, "Failed to check stock");
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve stock data");
+        }
+
+        MYSQL_ROW row = mysql_fetch_row(result);
+        int low_stock_count = row ? std::stoi(row[0]) : 0;
+
+        mysql_free_result(result);
+
+        crow::json::wvalue response;
+        response["low_stock_count"] = low_stock_count;
+
+        return crow::response(response);
+    });
+
+    // Generate a current stock report
+    CROW_ROUTE(app, "/stock-report")([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin" && role != "storekeeper")
+        {
+            return crow::response(403, "Access denied");
         }
 
         const char* query =
-            "SELECT user_id, password_hash, role, "
-            "must_change_password "
-            "FROM users WHERE username = ? AND is_active = TRUE";
+            "SELECT book_id, title, quantity, minimum_stock, "
+            "CASE WHEN quantity <= 0 THEN 'Out of stock' "
+            "ELSE 'Low stock' END AS stock_status "
+            "FROM books "
+            "WHERE (quantity <= 0 OR quantity <= minimum_stock) "
+            "AND is_deleted = FALSE "
+            "ORDER BY quantity ASC, title ASC";
 
-        if (mysql_stmt_prepare(statement, query, strlen(query)) != 0)
+        if (mysql_query(connection, query) != 0)
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to prepare login query");
+            return crow::response(500, "Failed to generate stock report");
         }
 
-        MYSQL_BIND input_bind[1]{};
+        MYSQL_RES* result = mysql_store_result(connection);
 
-        input_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        input_bind[0].buffer = username.data();
-        input_bind[0].buffer_length = username.length();
-
-        if (mysql_stmt_bind_param(statement, input_bind) != 0)
+        if (result == nullptr)
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to bind username");
+            return crow::response(500, "Failed to retrieve stock report");
         }
 
-        if (mysql_stmt_execute(statement) != 0)
+        crow::json::wvalue report;
+        report["title"] = "Stock Status Report";
+
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to execute login query");
+            report["books"][index]["book_id"] = std::stoi(row[0]);
+            report["books"][index]["title"] = row[1] ? row[1] : "";
+            report["books"][index]["quantity"] = std::stoi(row[2]);
+            report["books"][index]["minimum_stock"] = std::stoi(row[3]);
+            report["books"][index]["status"] = row[4] ? row[4] : "";
+            index++;
         }
 
-        MYSQL_BIND output_bind[4]{};
+        mysql_free_result(result);
+
+        return crow::response(report);
+    });
+
+    // Retrieve the saved automatic daily reports
+    CROW_ROUTE(app, "/daily-stock-report")([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
         int user_id;
-        char password_hash[256];
-        char role[20];
-        signed char must_change_password;
+        std::string role;
 
-        unsigned long password_hash_length;
-        unsigned long role_length;
-        my_bool must_change_password_is_null = 0;
-
-        output_bind[0].buffer_type = MYSQL_TYPE_LONG;
-        output_bind[0].buffer = &user_id;
-
-        output_bind[1].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[1].buffer = password_hash;
-        output_bind[1].buffer_length = sizeof(password_hash);
-        output_bind[1].length = &password_hash_length;
-
-        output_bind[2].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[2].buffer = role;
-        output_bind[2].buffer_length = sizeof(role);
-        output_bind[2].length = &role_length;
-
-        output_bind[3].buffer_type = MYSQL_TYPE_TINY;
-        output_bind[3].buffer = &must_change_password;
-        output_bind[3].is_unsigned = 0;
-        output_bind[3].is_null = &must_change_password_is_null;
-
-        if (mysql_stmt_bind_result(statement, output_bind) != 0)
+        if (!authenticateSession(connection, token, user_id, role))
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to bind login result");
+            return crow::response(401, "Invalid or expired session");
         }
 
-        int fetch_result = mysql_stmt_fetch(statement);
-
-        if (fetch_result == MYSQL_NO_DATA)
+        if (mustChangePassword(connection, user_id))
         {
-            mysql_stmt_close(statement);
-            return crow::response(401, "Invalid username or password");
+            return crow::response(403, "Password change required");
         }
 
-        if (fetch_result != 0)
+        if (role != "cashier")
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to retrieve user");
+            return crow::response(403, "Access denied");
         }
 
-        // Validate returned string lengths before accessing the buffers.
-        if (password_hash_length >= sizeof(password_hash) ||
-            role_length >= sizeof(role))
+        // Retrieve the latest report.
+        const char* report_query =
+            "SELECT report_id, report_date, created_at "
+            "FROM daily_stock_reports "
+            "ORDER BY created_at DESC, report_id DESC "
+            "LIMIT 1";
+
+        if (mysql_query(connection, report_query) != 0)
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Invalid user data received");
+            std::cerr << "Failed to retrieve daily sales report: "
+                    << mysql_error(connection) << '\n';
+            return crow::response(500, "Failed to retrieve daily sales report");
         }
 
-        password_hash[password_hash_length] = '\0';
-        role[role_length] = '\0';
+        MYSQL_RES* report_result = mysql_store_result(connection);
 
-        std::string stored_hash(password_hash);
-
-        mysql_stmt_close(statement);
-
-        if (!verifyPassword(password, stored_hash))
+        if (report_result == nullptr)
         {
-            return crow::response(401, "Invalid username or password");
+            return crow::response(500, "Failed to retrieve report data");
         }
 
+        MYSQL_ROW report_row = mysql_fetch_row(report_result);
 
-        // Generate token
-        std::string session_token = generateSessionToken();
-
-        const char* session_query =
-            "INSERT INTO sessions (user_id, token, expires_at) "
-            "VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 DAY))";
-
-        MYSQL_STMT* session_stmt = mysql_stmt_init(connection);
-
-        if (session_stmt == nullptr)
+        if (report_row == nullptr)
         {
-            return crow::response(500, "Failed to initialize session statement");
+            mysql_free_result(report_result);
+
+            crow::json::wvalue response;
+            response["message"] = "No daily sales report is available yet.";
+
+            return crow::response(response);
         }
 
-        if (mysql_stmt_prepare(
-            session_stmt,
-            session_query,
-            static_cast<unsigned long>(strlen(session_query))) != 0)
-        {
-            mysql_stmt_close(session_stmt);
-            return crow::response(500, "Failed to prepare session query");
-        }
-
-        MYSQL_BIND session_bind[2]{};
-
-        session_bind[0].buffer_type = MYSQL_TYPE_LONG;
-        session_bind[0].buffer = &user_id;
-
-        session_bind[1].buffer_type = MYSQL_TYPE_STRING;
-        session_bind[1].buffer = session_token.data();
-        session_bind[1].buffer_length =
-            static_cast<unsigned long>(session_token.length());
-
-        if (mysql_stmt_bind_param(session_stmt, session_bind) != 0)
-        {
-            mysql_stmt_close(session_stmt);
-            return crow::response(500, "Failed to bind session parameters");
-        }
-
-        if (mysql_stmt_execute(session_stmt) != 0)
-        {
-            mysql_stmt_close(session_stmt);
-            return crow::response(500, "Failed to create session");
-        }
-
-        mysql_stmt_close(session_stmt);
-
-        // Log successful login.
-        logActivity(
-            connection,
-            user_id,
-            0,
-            "",
-            "user_login",
-            std::string(username) + " logged in."
-        );
-
+        int report_id = std::stoi(report_row[0]);
 
         crow::json::wvalue response;
 
-        response["message"] = "Login successful";
-        response["user_id"] = user_id;
-        response["username"] = username;
-        response["role"] = std::string(role);
-        response["token"] = session_token;
-        response["must_change_password"] = (must_change_password != 0);
+        response["report_id"] = report_id;
+        response["report_date"] = report_row[1] ? report_row[1] : "";
+        response["created_at"] = report_row[2] ? report_row[2] : "";
 
-        return crow::response(200, response);
+        mysql_free_result(report_result);
+
+        // Retrieve the individual book sales rows.
+        const char* items_query =
+            "SELECT book_id, book_title, copies_sold, unit_price, revenue "
+            "FROM daily_sales_report_items "
+            "WHERE report_id = ? "
+            "ORDER BY book_title ASC, unit_price ASC";
+
+        MYSQL_STMT* item_stmt = mysql_stmt_init(connection);
+
+        if (item_stmt == nullptr)
+        {
+            return crow::response(500, "Failed to initialize report items query");
+        }
+
+        if (mysql_stmt_prepare(
+                item_stmt,
+                items_query,
+                static_cast<unsigned long>(strlen(items_query))) != 0)
+        {
+            std::cerr << "Failed to prepare report items query: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to prepare report items query");
+        }
+
+        MYSQL_BIND input_param[1]{};
+
+        input_param[0].buffer_type = MYSQL_TYPE_LONG;
+        input_param[0].buffer = &report_id;
+
+        if (mysql_stmt_bind_param(item_stmt, input_param) != 0 ||
+            mysql_stmt_execute(item_stmt) != 0)
+        {
+            std::cerr << "Failed to retrieve report items: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to retrieve report items");
+        }
+
+        MYSQL_BIND output[5]{};
+
+        int book_id = 0;
+        int copies_sold = 0;
+        double unit_price = 0.0;
+        double revenue = 0.0;
+
+        char book_title[256]{};
+
+        unsigned long title_length = 0;
+        my_bool title_is_null = 0;
+
+        output[0].buffer_type = MYSQL_TYPE_LONG;
+        output[0].buffer = &book_id;
+
+        output[1].buffer_type = MYSQL_TYPE_STRING;
+        output[1].buffer = book_title;
+        output[1].buffer_length = sizeof(book_title);
+        output[1].length = &title_length;
+        output[1].is_null = &title_is_null;
+
+        output[2].buffer_type = MYSQL_TYPE_LONG;
+        output[2].buffer = &copies_sold;
+
+        output[3].buffer_type = MYSQL_TYPE_DOUBLE;
+        output[3].buffer = &unit_price;
+
+        output[4].buffer_type = MYSQL_TYPE_DOUBLE;
+        output[4].buffer = &revenue;
+
+        if (mysql_stmt_bind_result(item_stmt, output) != 0)
+        {
+            std::cerr << "Failed to bind report item results: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to bind report item results");
+        }
+
+        crow::json::wvalue items;
+
+        int index = 0;
+        int total_copies = 0;
+        double total_revenue = 0.0;
+
+        int fetch_status;
+
+        while ((fetch_status = mysql_stmt_fetch(item_stmt)) == 0 ||
+               fetch_status == MYSQL_DATA_TRUNCATED)
+        {
+            items[index]["book_id"] = book_id;
+
+            items[index]["book_title"] =
+                title_is_null ? "Unknown title" :
+                std::string(book_title, title_length);
+
+            items[index]["copies_sold"] = copies_sold;
+            items[index]["unit_price"] = unit_price;
+            items[index]["revenue"] = revenue;
+
+            total_copies += copies_sold;
+            total_revenue += revenue;
+
+            index++;
+        }
+
+        if (fetch_status != MYSQL_NO_DATA)
+        {
+            std::cerr << "Failed while fetching report items: "
+                    << mysql_stmt_error(item_stmt) << '\n';
+            mysql_stmt_close(item_stmt);
+            return crow::response(500, "Failed to read report items");
+        }
+
+        mysql_stmt_close(item_stmt);
+
+        response["items"] = std::move(items);
+        response["total_copies"] = total_copies;
+        response["total_revenue"] = total_revenue;
+
+        return crow::response(response);
     });
 
-    // Logout Endpoint
-    CROW_ROUTE(app, "/logout").methods(crow::HTTPMethod::POST)
-    ([](const crow::request& req)
+    // Sales Summary Report
+    CROW_ROUTE(app, "/reports/sales-summary")([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -5384,7 +4826,6 @@ int main()
         }
 
         MYSQL* connection = db.get();
-
         std::string token = getSessionToken(req);
 
         if (token.empty())
@@ -5392,7 +4833,7 @@ int main()
             return crow::response(401, "Authentication required");
         }
 
-        int user_id = 0;
+        int user_id;
         std::string role;
 
         if (!authenticateSession(connection, token, user_id, role))
@@ -5400,86 +4841,194 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
-        // Retrieve the user's details before deleting the session
-        const char* query =
-            "SELECT username FROM users WHERE user_id = ?";
-
-        MYSQL_STMT* statement = mysql_stmt_init(connection);
-
-        if (statement == nullptr)
+        if (mustChangePassword(connection, user_id))
         {
-            return crow::response(500, "Failed to initialize statement");
+            return crow::response(403, "Password change required");
         }
 
-        if (mysql_stmt_prepare(
-                statement, query,
-                static_cast<unsigned long>(strlen(query))) != 0)
+        if (role != "admin")
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to prepare query");
+            return crow::response(403, "Access denied");
         }
 
-        MYSQL_BIND input_bind[1]{};
+        // Read optional date filters.
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
 
-        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
-        input_bind[0].buffer = &user_id;
+        std::string start_date = start_date_param ? start_date_param : "";
 
-        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
-            mysql_stmt_execute(statement) != 0)
+        std::string end_date = end_date_param ? end_date_param : "";
+
+        auto is_valid_date = [](const std::string& date) -> bool
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to retrieve user details");
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+                max_day = 29;
+
+                return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
         }
 
-        MYSQL_BIND output_bind[1]{};
-
-        char username[51]{};
-
-        unsigned long username_length = 0;
-
-        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[0].buffer = username;
-        output_bind[0].buffer_length = sizeof(username) - 1;
-        output_bind[0].length = &username_length;
-
-        if (mysql_stmt_bind_result(statement, output_bind) != 0 ||
-            mysql_stmt_fetch(statement) != 0)
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to retrieve user details");
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
         }
 
-        if (username_length >= sizeof(username))
+        std::string date_filter;
+
+        if (!start_date.empty())
         {
-            mysql_stmt_close(statement);
-            return crow::response(500, "User details are too long");
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
         }
 
-        username[username_length] = '\0';
-
-        mysql_stmt_close(statement);
-
-        // Invalidate the session
-        if (!invalidateSession(connection, token))
+        if (!end_date.empty())
         {
-            return crow::response(500, "Failed to end session");
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
         }
 
-        // Record the logout activity
-        logActivity(
-            connection,
-            user_id,
-            0,
-            "",
-            "user_logout",
-            std::string(username) + " logged out."
-        );
+            // Generate sales summary
+            std::string summary_query =
+                "SELECT "
+                "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+                "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
+                "FROM transaction_items ti "
+                "JOIN transactions t "
+                "ON t.transaction_id = ti.transaction_id "
+                "WHERE 1 = 1" +
+                date_filter;
 
-        return crow::response(200, "Logged out successfully");
+        if (mysql_query(connection, summary_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to generate sales summary");
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve sales summary");
+        }
+
+        MYSQL_ROW row = mysql_fetch_row(result);
+
+        crow::json::wvalue report;
+
+        report["total_revenue"] =
+            row && row[0] ? std::stod(row[0]) : 0.0;
+
+        report["gross_profit"] =
+            row && row[1] ? std::stod(row[1]) : 0.0;
+
+        mysql_free_result(result);
+
+        // Return daily revenue and gross profit for charting.
+        std::string daily_query =
+            "SELECT "
+            "DATE(t.transaction_date), "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+            "COALESCE(SUM(ti.quantity * (ti.unit_price - ti.cost_price)), 0) "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "WHERE 1 = 1" +
+            date_filter +
+            " GROUP BY DATE(t.transaction_date) "
+            "ORDER BY DATE(t.transaction_date) ASC";
+
+        if (mysql_query(connection, daily_query.c_str()) != 0)
+        {
+            return crow::response(500, "Failed to generate daily sales data");
+        }
+
+        result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(500, "Failed to retrieve daily sales data");
+        }
+
+        crow::json::wvalue daily_sales;
+        int index = 0;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            daily_sales[index]["date"] = row[0] ? row[0] : "";
+
+            daily_sales[index]["revenue"] =
+                row[1] ? std::stod(row[1]) : 0.0;
+
+            daily_sales[index]["gross_profit"] =
+                row[2] ? std::stod(row[2]) : 0.0;
+
+            ++index;
+        }
+
+        mysql_free_result(result);
+
+        report["daily_sales"] = std::move(daily_sales);
+
+        return crow::response(report);
     });
 
-    // Change password
-    CROW_ROUTE(app, "/change-password").methods(crow::HTTPMethod::POST)
+    // Best selling books by Category
+    CROW_ROUTE(app, "/reports/best-sellers/categories").methods(crow::HTTPMethod::GET)
     ([](const crow::request& req)
     {
         DatabaseConnection db;
@@ -5505,281 +5054,746 @@ int main()
             return crow::response(401, "Invalid or expired session");
         }
 
-        if (!mustChangePassword(connection, user_id))
+        if (mustChangePassword(connection, user_id))
         {
-            return crow::response(403, "Password change is not required");
+            return crow::response(403, "Password change required");
         }
 
-        // Retrieve the user's full name and username.
-        const char* user_query =
-            "SELECT username FROM users WHERE user_id = ?";
-
-        MYSQL_STMT* user_stmt = mysql_stmt_init(connection);
-
-        if (user_stmt == nullptr)
+        if (role != "admin")
         {
-            return crow::response(500, "Failed to initialize user lookup");
+            return crow::response(403, "Access denied");
         }
 
-        if (mysql_stmt_prepare(
-            user_stmt,
-            user_query,
-            static_cast<unsigned long>(strlen(user_query))) != 0)
+        // Read optional filters.
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
+        char* sort_param = req.url_params.get("sort_by");
+
+        std::string start_date = start_date_param ? start_date_param : "";
+
+        std::string end_date = end_date_param ? end_date_param : "";
+
+        std::string sort_by = sort_param ? sort_param : "quantity";
+
+        // Validate dates, including actual calendar days.
+        auto is_valid_date = [](const std::string& date) -> bool
         {
-            mysql_stmt_close(user_stmt);
-            return crow::response(500, "Failed to prepare user lookup");
-        }
-
-        MYSQL_BIND user_input[1]{};
-
-        user_input[0].buffer_type = MYSQL_TYPE_LONG;
-        user_input[0].buffer = &user_id;
-
-        if (mysql_stmt_bind_param(user_stmt, user_input) != 0 ||
-            mysql_stmt_execute(user_stmt) != 0)
-        {
-            mysql_stmt_close(user_stmt);
-            return crow::response(500, "Failed to retrieve user details");
-        }
-
-        char username_buffer[51]{};
-
-        unsigned long username_length = 0;
-
-        MYSQL_BIND user_output[1]{};
-
-        user_output[0].buffer_type = MYSQL_TYPE_STRING;
-        user_output[0].buffer = username_buffer;
-        user_output[0].buffer_length = sizeof(username_buffer) - 1;
-        user_output[0].length = &username_length;
-
-        if (mysql_stmt_bind_result(user_stmt, user_output) != 0)
-        {
-            mysql_stmt_close(user_stmt);
-            return crow::response(500, "Failed to read user details");
-        }
-
-        int user_fetch_result = mysql_stmt_fetch(user_stmt);
-
-        mysql_stmt_close(user_stmt);
-
-        if (user_fetch_result != 0)
-        {
-            if (user_fetch_result == MYSQL_NO_DATA)
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
             {
-                return crow::response(404, "User account not found");
+                return false;
             }
 
-            return crow::response(500, "Failed to retrieve user details");
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+            {
+                max_day = 29;
+            }
+
+            return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
         }
 
-        username_buffer[username_length] = '\0';
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
+        {
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
+        }
 
-        std::string username = username_buffer;
+        // Accept only supported sorting options.
+        if (sort_by != "quantity" &&
+            sort_by != "revenue" &&
+            sort_by != "profit")
+        {
+            return crow::response(
+                400,
+                "sort_by must be quantity, revenue, or profit"
+            );
+        }
+
+        // Construct the date filter.
+        std::string date_filter;
+
+        if (!start_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
+        }
+
+        if (!end_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
+        }
+
+        // Group missing or blank categories together.
+        const std::string category_expression =
+            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized')";
+
+        std::string order_by;
+
+        if (sort_by == "revenue")
+        {
+            order_by =
+                "SUM(ti.quantity * ti.unit_price) DESC, " +
+                category_expression + " ASC";
+        }
+        else if (sort_by == "profit")
+        {
+            order_by =
+                "SUM(CASE "
+                "WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END) DESC, " +
+                category_expression + " ASC";
+        }
+        else
+        {
+            order_by =
+                "SUM(ti.quantity) DESC, " +
+                category_expression + " ASC";
+        }
+
+        std::string query =
+            "SELECT " + category_expression + ", "
+            "COALESCE(SUM(ti.quantity), 0), "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0), "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END"
+            "), 0), "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NULL "
+                "THEN ti.quantity ELSE 0 END"
+            "), 0) "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE" +
+            date_filter +
+            " GROUP BY " + category_expression +
+            " ORDER BY " + order_by;
+
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            std::cerr << "Category sales report SQL error: "
+              << mysql_error(connection) << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to generate category sales report"
+            );
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve category sales report"
+            );
+        }
+
+        crow::json::wvalue report;
+        crow::json::wvalue categories;
+
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            categories[index]["category"] =
+                row[0] ? row[0] : "Uncategorized";
+
+            categories[index]["copies_sold"] =
+                row[1] ? std::stoi(row[1]) : 0;
+
+            categories[index]["total_revenue"] =
+                row[2] ? std::stod(row[2]) : 0.0;
+
+            categories[index]["gross_profit"] =
+                row[3] ? std::stod(row[3]) : 0.0;
+
+            categories[index]["copies_with_unknown_cost"] =
+                row[4] ? std::stoi(row[4]) : 0;
+
+            ++index;
+        }
+
+        mysql_free_result(result);
+
+        report["sort_by"] = sort_by;
+        report["categories"] = std::move(categories);
+
+        return crow::response(report);
+    });
+
+    // Best Selling books by Books
+    CROW_ROUTE(app, "/reports/best-sellers/books").methods(crow::HTTPMethod::GET)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        // Read query parameters.
+        char* category_param = req.url_params.get("category");
+        char* start_date_param = req.url_params.get("start_date");
+        char* end_date_param = req.url_params.get("end_date");
+        char* sort_param = req.url_params.get("sort_by");
+        char* limit_param = req.url_params.get("limit");
+
+        std::string category = category_param ? category_param : "";
+        std::string start_date = start_date_param ? start_date_param : "";
+        std::string end_date = end_date_param ? end_date_param : "";
+        std::string sort_by = sort_param ? sort_param : "quantity";
+        int limit = 10;
+
+        if (limit_param != nullptr)
+        {
+            try
+            {
+                std::size_t pos = 0;
+                int parsed_limit = std::stoi(limit_param, &pos);
+
+                if (pos != std::string(limit_param).size() ||
+                    parsed_limit < 1 ||
+                    parsed_limit > 100)
+                {
+                    return crow::response(
+                        400,
+                        "limit must be an integer between 1 and 100"
+                    );
+                }
+
+                limit = parsed_limit;
+            }
+            catch (const std::exception&)
+            {
+                return crow::response(
+                    400,
+                    "limit must be an integer between 1 and 100"
+                );
+            }
+        }
+
+        if (sort_by != "quantity" &&
+            sort_by != "revenue" &&
+            sort_by != "profit")
+        {
+            return crow::response(
+            400,
+            "sort_by must be quantity, revenue or profit"
+            );
+        }
+
+        // Validate dates.
+        auto is_valid_date = [](const std::string& date) -> bool
+        {
+            if (date.size() != 10 ||
+                date[4] != '-' ||
+                date[7] != '-')
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 10; ++i)
+            {
+                if (i == 4 || i == 7)
+                    continue;
+
+                if (!std::isdigit(
+                    static_cast<unsigned char>(date[i])))
+                {
+                    return false;
+                }
+            }
+
+            int year = std::stoi(date.substr(0, 4));
+            int month = std::stoi(date.substr(5, 2));
+            int day = std::stoi(date.substr(8, 2));
+
+            if (year < 1000 || year > 9999 ||
+                month < 1 || month > 12)
+            {
+                return false;
+            }
+
+            const int days_in_month[] =
+            {
+                31, 28, 31, 30, 31, 30,
+                31, 31, 30, 31, 30, 31
+            };
+
+            int max_day = days_in_month[month - 1];
+
+            bool leap_year =
+                (year % 400 == 0) ||
+                (year % 4 == 0 && year % 100 != 0);
+
+            if (month == 2 && leap_year)
+            {
+                max_day = 29;
+            }
+
+            return day >= 1 && day <= max_day;
+        };
+
+        if ((!start_date.empty() && !is_valid_date(start_date)) ||
+            (!end_date.empty() && !is_valid_date(end_date)))
+        {
+            return crow::response(
+                400,
+                "Dates must be valid and use YYYY-MM-DD"
+            );
+        }
+
+        if (!start_date.empty() &&
+            !end_date.empty() &&
+            start_date > end_date)
+        {
+            return crow::response(
+                400,
+                "start_date cannot be after end_date"
+            );
+        }
+
+        // Build the date filter.
+        std::string date_filter;
+
+        if (!start_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date >= '" +
+                start_date + " 00:00:00'";
+        }
+
+        if (!end_date.empty())
+        {
+            date_filter +=
+                " AND t.transaction_date < DATE_ADD('" +
+                end_date + "', INTERVAL 1 DAY)";
+        }
+
+        // Escape the category using the active MySQL connection.
+        std::string escaped_category(category.size() * 2 + 1, '\0');
+
+        unsigned long escaped_length = mysql_real_escape_string(
+            connection,
+            escaped_category.data(),
+            category.c_str(),
+            static_cast<unsigned long>(category.length())
+        );
+
+        escaped_category.resize(escaped_length);
+
+        // Choose the sort expression.
+        std::string order_by;
+
+        if (sort_by == "revenue")
+        {
+            order_by = "total_revenue DESC, ti.book_id ASC";
+        }
+
+        else if (sort_by == "profit")
+        {
+            order_by = "gross_profit DESC, ti.book_id ASC";
+        }
+
+        else
+        {
+            order_by = "copies_sold DESC, ti.book_id ASC";
+        }
+
+        // Build the SQL query.
+        std::string query =
+            "SELECT "
+            "ti.book_id, "
+            "COALESCE(b.title, 'Unknown book'), "
+            "COALESCE(NULLIF(TRIM(b.category), ''), 'Uncategorized') AS category, "
+            "COALESCE(SUM(ti.quantity), 0) AS copies_sold, "
+            "COALESCE(SUM(ti.quantity * ti.unit_price), 0) AS total_revenue, "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NOT NULL "
+                "THEN ti.quantity * (ti.unit_price - ti.cost_price) "
+                "ELSE 0 END"
+            "), 0) AS gross_profit, "
+            "COALESCE(SUM("
+                "CASE WHEN ti.cost_price IS NULL "
+                "THEN ti.quantity ELSE 0 END"
+            "), 0) AS copies_with_unknown_cost "
+            "FROM transaction_items ti "
+            "JOIN transactions t "
+            "ON t.transaction_id = ti.transaction_id "
+            "JOIN books b "
+            "ON b.book_id = ti.book_id "
+            "WHERE b.is_deleted = FALSE " +
+            (category.empty()
+                ? std::string("")
+                : "AND COALESCE(NULLIF(TRIM(b.category), ''), "
+                "'Uncategorized') = '" + escaped_category + "' ") +
+            date_filter +
+            " GROUP BY ti.book_id, b.title "
+            " ORDER BY " + order_by +
+            " LIMIT " + std::to_string(limit);
+
+        // Execute the query.
+        if (mysql_query(connection, query.c_str()) != 0)
+        {
+            std::cerr << "Best-selling books SQL error: "
+                    << mysql_error(connection) << std::endl;
+
+            return crow::response(
+                500,
+                "Failed to generate best-selling books report"
+            );
+        }
+
+        MYSQL_RES* result = mysql_store_result(connection);
+
+        if (result == nullptr)
+        {
+            return crow::response(
+                500,
+                "Failed to retrieve best-selling books report"
+            );
+        }
+
+        crow::json::wvalue report;
+        crow::json::wvalue::list books;
+
+        int index = 0;
+        MYSQL_ROW row;
+
+        while ((row = mysql_fetch_row(result)) != nullptr)
+        {
+            crow::json::wvalue book;
+
+            book["book_id"] = row[0] ? std::stoi(row[0]) : 0;
+            book["title"] = row[1] ? row[1] : "Unknown book";
+            book["category"] = row[2] ? row[2] : "Uncategorized";
+            book["copies_sold"] = row[3] ? std::stoi(row[3]) : 0;
+            book["total_revenue"] = row[4] ? std::stod(row[4]) : 0.0;
+            book["gross_profit"] = row[5] ? std::stod(row[5]) : 0.0;
+            book["copies_with_unknown_cost"] = row[6] ? std::stoi(row[6]) : 0;
+
+            books.push_back(std::move(book));
+        }
+
+        mysql_free_result(result);
+
+        report["category"] = category;
+        report["sort_by"] = sort_by;
+        report["books"] = std::move(books);
+
+        return crow::response(report);
+    });
+
+    // SETTINGS PAGE
+
+    // End-of-day setting
+    CROW_ROUTE(app, "/settings/end-of-day")
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+        return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
+
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
+        {
+            return crow::response(500, "Failed to prepare database statement");
+        }
+
+        const char* query =
+            "SELECT setting_value FROM settings "
+            "WHERE setting_name = 'end_of_day_time'";
+
+        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
+        {
+            std::cerr << "GET setting prepare failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to prepare setting query");
+        }
+
+        MYSQL_BIND result_bind[1]{};
+        char time_buffer[16]{};
+        unsigned long time_length = 0;
+        my_bool is_null = 0;
+
+        result_bind[0].buffer_type = MYSQL_TYPE_STRING;
+        result_bind[0].buffer = time_buffer;
+        result_bind[0].buffer_length = sizeof(time_buffer);
+        result_bind[0].length = &time_length;
+        result_bind[0].is_null = &is_null;
+
+        if (mysql_stmt_execute(stmt) != 0)
+        {
+            std::cerr << "GET setting execute failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to execute setting query");
+        }
+        
+        if (mysql_stmt_bind_result(stmt, result_bind) != 0)
+        {
+            std::cerr << "GET setting bind result failed: "
+              << mysql_stmt_error(stmt) << '\n';
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to bind setting result");
+        }
+
+        int fetch_status = mysql_stmt_fetch(stmt);
+
+        if (fetch_status == MYSQL_NO_DATA)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(404, "End-of-day time not found");
+        }
+
+        if (fetch_status != 0)
+        {
+            std::cerr << "GET setting fetch failed: "
+              << mysql_stmt_error(stmt)
+              << " (code " << fetch_status << ")\n";
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to fetch setting");
+        }
+
+        if (is_null)
+        {
+            mysql_stmt_close(stmt);
+            return crow::response(404, "End-of-day time is NULL");
+        }
+
+        std::string saved_time(time_buffer, time_length);
+        mysql_stmt_close(stmt);
+
+        // Return HH:MM to match the HTML time input.
+        if (saved_time.size() >= 5)
+        {
+            saved_time = saved_time.substr(0, 5);
+        }
+
+        crow::json::wvalue response;
+        response["end_of_day_time"] = saved_time;
+
+        return crow::response(response);
+    });
+
+    // Update end-of-day setting
+    CROW_ROUTE(app, "/settings/end-of-day").methods(crow::HTTPMethod::PUT)
+    ([](const crow::request& req)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
+        {
+            return crow::response(500, "Database connection failed");
+        }
+
+        MYSQL* connection = db.get();  
+        std::string token = getSessionToken(req);
+
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
+
+        int user_id;
+        std::string role;
+
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
+
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
+
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
 
         auto body = crow::json::load(req.body);
 
-        if (!body)
+        if (!body || !body.has("time") ||
+            body["time"].t() != crow::json::type::String)
         {
-            return crow::response(400, "Invalid JSON");
+            return crow::response(400, "A valid time is required");
         }
 
-        if (!body.has("current_password") ||
-            !body.has("new_password") ||
-            !body.has("confirm_password"))
+        std::string time = body["time"].s();
+
+        // Require HH:MM format.
+        if (!std::regex_match(time, std::regex(R"(^([01]\d|2[0-3]):[0-5]\d$)")))
         {
-            return crow::response(400, "All password fields are required");
+            return crow::response(400, "Time must be in HH:MM format");
         }
 
-        if (body["current_password"].t() != crow::json::type::String ||
-            body["new_password"].t() != crow::json::type::String ||
-            body["confirm_password"].t() != crow::json::type::String)
+        // Normalize to HH:MM:SS for the scheduler.
+        std::string normalized_time = time + ":00";
+
+        MYSQL_STMT* stmt = mysql_stmt_init(connection);
+
+        if (stmt == nullptr)
         {
-            return crow::response(400, "Password fields must be strings");
+            return crow::response(500, "Failed to prepare database statement");
         }
 
-        std::string current_password = body["current_password"].s();
-        std::string new_password = body["new_password"].s();
-        std::string confirm_password = body["confirm_password"].s();
+        const char* query =
+            "UPDATE settings SET setting_value = ? "
+            "WHERE setting_name = 'end_of_day_time'";
 
-        if (current_password.empty() ||
-            new_password.empty() ||
-            confirm_password.empty())
+        if (mysql_stmt_prepare(stmt, query, strlen(query)) != 0)
         {
-            return crow::response(400, "All password fields are required");
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to prepare settings update");
         }
 
-        if (new_password != confirm_password)
+        MYSQL_BIND param[1]{};
+        param[0].buffer_type = MYSQL_TYPE_STRING;
+        param[0].buffer = normalized_time.data();
+        param[0].buffer_length =
+            static_cast<unsigned long>(normalized_time.size());
+
+        if (mysql_stmt_bind_param(stmt, param) != 0 ||
+            mysql_stmt_execute(stmt) != 0)
         {
-            return crow::response(400, "New passwords do not match");
+            mysql_stmt_close(stmt);
+            return crow::response(500, "Failed to update end-of-day time");
         }
 
-        if (new_password.length() < 8)
+        my_ulonglong affected_rows = mysql_stmt_affected_rows(stmt);
+        mysql_stmt_close(stmt);
+
+        if (affected_rows == 0)
         {
-            return crow::response(400, "Password must be at least 8 characters");
+            return crow::response(
+                404,
+                "Setting not found or the time is unchanged"
+            );
         }
 
-        if (current_password == new_password)
-        {
-            return crow::response(400, "New password must differ from current password");
-        }
-
-        // Retrieve the current password hash for this user.
-        MYSQL_STMT* statement = mysql_stmt_init(connection);
-
-        if (statement == nullptr)
-        {
-            return crow::response(500, "Failed to initialize database statement");
-        }
-
-        const char* select_query =
-            "SELECT password_hash FROM users WHERE user_id = ?";
-
-        if (mysql_stmt_prepare(statement, select_query, strlen(select_query)) != 0)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to prepare password query");
-        }
-
-        MYSQL_BIND input_bind[1]{};
-        input_bind[0].buffer_type = MYSQL_TYPE_LONG;
-        input_bind[0].buffer = &user_id;
-
-        if (mysql_stmt_bind_param(statement, input_bind) != 0 ||
-            mysql_stmt_execute(statement) != 0)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to retrieve password");
-        }
-
-        char stored_hash[256]{};
-        unsigned long hash_length = 0;
-
-        MYSQL_BIND output_bind[1]{};
-        output_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        output_bind[0].buffer = stored_hash;
-        output_bind[0].buffer_length = sizeof(stored_hash) - 1;
-        output_bind[0].length = &hash_length;
-
-        if (mysql_stmt_bind_result(statement, output_bind) != 0)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to bind password result");
-        }
-
-        int fetch_result = mysql_stmt_fetch(statement);
-
-        if (fetch_result == MYSQL_NO_DATA)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(404, "User account not found");
-        }
-
-        if (fetch_result != 0 && fetch_result != MYSQL_DATA_TRUNCATED)
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Failed to read password");
-        }
-
-        if (hash_length >= sizeof(stored_hash))
-        {
-            mysql_stmt_close(statement);
-            return crow::response(500, "Stored password hash is too long");
-        }
-
-        stored_hash[hash_length] = '\0';
-        mysql_stmt_close(statement);
-
-        if (!verifyPassword(current_password, std::string(stored_hash)))
-        {
-            return crow::response(401, "Current password is incorrect");
-        }
-
-        std::string new_password_hash = hashPassword(new_password);
-
-        if (new_password_hash.empty())
-        {
-            return crow::response(500, "Failed to hash new password");
-        }
-
-        // Begin transaction.
-        if (mysql_query(connection, "START TRANSACTION") != 0)
-        {
-            return crow::response(500, "Failed to start transaction");
-        }
-
-        // Update password and clear forced-change flag.
-        MYSQL_STMT* update_statement = mysql_stmt_init(connection);
-
-        if (update_statement == nullptr)
-        {
-            mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to initialize update statement");
-        }
-
-        const char* update_query =
-            "UPDATE users SET password_hash = ?, must_change_password = FALSE "
-            "WHERE user_id = ?";
-
-        if (mysql_stmt_prepare(
-                update_statement, update_query,
-                static_cast<unsigned long>(strlen(update_query))) != 0)
-        {
-            mysql_stmt_close(update_statement);
-            mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to prepare password update");
-        }
-
-        unsigned long new_hash_length =
-            static_cast<unsigned long>(new_password_hash.length());
-
-        MYSQL_BIND update_bind[2]{};
-
-        update_bind[0].buffer_type = MYSQL_TYPE_STRING;
-        update_bind[0].buffer = new_password_hash.data();
-        update_bind[0].buffer_length = new_hash_length;
-        update_bind[0].length = &new_hash_length;
-
-        update_bind[1].buffer_type = MYSQL_TYPE_LONG;
-        update_bind[1].buffer = &user_id;
-
-        if (mysql_stmt_bind_param(update_statement, update_bind) != 0 ||
-            mysql_stmt_execute(update_statement) != 0)
-        {
-            mysql_stmt_close(update_statement);
-            mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to update password");
-        }
-
-        mysql_stmt_close(update_statement);
-
-        // Invalidate the session used for this password change.
-        if (!invalidateSession(connection, token))
-        {
-            mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to invalidate session");
-        }
-
-        // Commit both operations.
-        if (mysql_query(connection, "COMMIT") != 0)
-        {
-            mysql_query(connection, "ROLLBACK");
-            return crow::response(500, "Failed to complete password change");
-        }
-
-        // Log password change activity.
-        logActivity(
-            connection,
-            user_id,
-            0,
-            "",
-            "password_change",
-            username + " changed password."
-        );
-
-        return crow::response(200, "Password changed successfully");
+        return crow::response(200, "End-of-day time updated successfully");
     });
 
+    //USER MANAGEMENT PAGE
 
     // User Creation by admin
     CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::POST)
@@ -5962,10 +5976,8 @@ int main()
         return crow::response(201, response);
     });
 
-
-    // Get user list (By admin)
-    CROW_ROUTE(app, "/users").methods(crow::HTTPMethod::GET)
-    ([](const crow::request& req)
+    // Get user list
+    CROW_ROUTE(app, "/users")([](const crow::request& req)
     {
         DatabaseConnection db;
 
@@ -6038,291 +6050,290 @@ int main()
         return crow::response(users);
     });
 
-    // Lets the admin update the user's name, username, role
+    // Update/Edit the user details
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::PUT)
-        ([](const crow::request& req, int target_user_id)
+    ([](const crow::request& req, int target_user_id)
+    {
+        DatabaseConnection db;
+
+        if (!db.isValid())
         {
-            DatabaseConnection db;
+            return crow::response(500, "Database connection failed");
+        }
 
-            if (!db.isValid())
-            {
-                return crow::response(500, "Database connection failed");
-            }
+        MYSQL* connection = db.get();
+        std::string token = getSessionToken(req);
 
-            MYSQL* connection = db.get();
-            std::string token = getSessionToken(req);
+        if (token.empty())
+        {
+            return crow::response(401, "Authentication required");
+        }
 
-            if (token.empty())
-            {
-                return crow::response(401, "Authentication required");
-            }
+        int user_id;
+        std::string role;
 
-            int user_id;
-            std::string role;
+        if (!authenticateSession(connection, token, user_id, role))
+        {
+            return crow::response(401, "Invalid or expired session");
+        }
 
-            if (!authenticateSession(connection, token, user_id, role))
-            {
-                return crow::response(401, "Invalid or expired session");
-            }
+        if (mustChangePassword(connection, user_id))
+        {
+            return crow::response(403, "Password change required");
+        }
 
-            if (mustChangePassword(connection, user_id))
-            {
-                return crow::response(403, "Password change required");
-            }
+        if (role != "admin")
+        {
+            return crow::response(403, "Access denied");
+        }
 
-            if (role != "admin")
-            {
-                return crow::response(403, "Access denied");
-            }
+        if (target_user_id <= 0)
+        {
+            return crow::response(400, "Invalid user ID");
+        }
 
-            if (target_user_id <= 0)
-            {
-                return crow::response(400, "Invalid user ID");
-            }
+        auto body = crow::json::load(req.body);
 
-            auto body = crow::json::load(req.body);
+        if (!body)
+        {
+            return crow::response(400, "Invalid JSON");
+        }
 
-            if (!body)
-            {
-                return crow::response(400, "Invalid JSON");
-            }
+        if (!body.has("full_name") ||
+            !body.has("username") ||
+            !body.has("role") ||
+            !body.has("phone_number") ||
+            body["full_name"].t() != crow::json::type::String ||
+            body["username"].t() != crow::json::type::String ||
+            body["role"].t() != crow::json::type::String ||
+            body["phone_number"].t() != crow::json::type::String)
+        {
+            return crow::response(
+                400, "Full name, username, role and phone number are required");
+        }
 
-            if (!body.has("full_name") ||
-                !body.has("username") ||
-                !body.has("role") ||
-                !body.has("phone_number") ||
-                body["full_name"].t() != crow::json::type::String ||
-                body["username"].t() != crow::json::type::String ||
-                body["role"].t() != crow::json::type::String ||
-                body["phone_number"].t() != crow::json::type::String)
-            {
-                return crow::response(
-                    400, "Full name, username, role and phone number are required");
-            }
+        std::string full_name = body["full_name"].s();
+        std::string username = body["username"].s();
+        std::string new_role = body["role"].s();
+        std::string phone_number = body["phone_number"].s();
 
-            std::string full_name = body["full_name"].s();
-            std::string username = body["username"].s();
-            std::string new_role = body["role"].s();
-            std::string phone_number = body["phone_number"].s();
+        if (full_name.empty() || username.empty() ||
+            new_role.empty() || phone_number.empty())
+        {
+            return crow::response(400, "User fields cannot be empty");
+        }
 
-            if (full_name.empty() || username.empty() ||
-                new_role.empty() || phone_number.empty())
-            {
-                return crow::response(400, "User fields cannot be empty");
-            }
+        if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
+        {
+            return crow::response(400, "Username cannot contain spaces.");
+        }
 
-            if (username.find_first_of(" \t\n\r\f\v") != std::string::npos)
-            {
-                return crow::response(400, "Username cannot contain spaces.");
-            }
+        if (new_role != "admin" &&
+            new_role != "cashier" &&
+            new_role != "storekeeper")
+        {
+            return crow::response(400, "Invalid role");
+        }
 
-            if (new_role != "admin" &&
-                new_role != "cashier" &&
-                new_role != "storekeeper")
-            {
-                return crow::response(400, "Invalid role");
-            }
+        // Retrieve the user's existing details.
+        std::string select_query =
+            "SELECT full_name, username, role, phone_number "
+            "FROM users WHERE user_id = " +
+            std::to_string(target_user_id);
 
-            // Retrieve the user's existing details.
-            std::string select_query =
-                "SELECT full_name, username, role, phone_number "
-                "FROM users WHERE user_id = " +
-                std::to_string(target_user_id);
+        if (mysql_query(connection, select_query.c_str()) != 0)
+        {
+            std::cerr << "Failed to retrieve existing user details: "
+                      << mysql_error(connection)
+                      << std::endl;
 
-            if (mysql_query(connection, select_query.c_str()) != 0)
-            {
-                std::cerr << "Failed to retrieve existing user details: "
-                        << mysql_error(connection)
-                        << std::endl;
+            return crow::response(500, "Failed to retrieve existing user details");
+        }
 
-                return crow::response(500, "Failed to retrieve existing user details");
-            }
+        MYSQL_RES* result = mysql_store_result(connection);
 
-            MYSQL_RES* result = mysql_store_result(connection);
+        if (result == nullptr)
+        {
+            std::cerr << "Failed to store user lookup result: "
+                      << mysql_error(connection)
+                      << std::endl;
 
-            if (result == nullptr)
-            {
-                std::cerr << "Failed to store user lookup result: "
-                        << mysql_error(connection)
-                        << std::endl;
+            return crow::response(500, "Failed to retrieve existing user details");
+        }
 
-                return crow::response(500, "Failed to retrieve existing user details");
-            }
+        MYSQL_ROW row = mysql_fetch_row(result);
 
-            MYSQL_ROW row = mysql_fetch_row(result);
-
-            if (row == nullptr)
-            {
-                mysql_free_result(result);
-                return crow::response(404, "User not found");
-            }
-
-            unsigned long* lengths = mysql_fetch_lengths(result);
-
-            if (lengths == nullptr)
-            {
-                mysql_free_result(result);
-                return crow::response(500, "Failed to read existing user details");
-            }
-
-            std::string previous_full_name(row[0], lengths[0]);
-            std::string previous_username(row[1], lengths[1]);
-            std::string previous_role(row[2], lengths[2]);
-            std::string previous_phone_number(row[3], lengths[3]);
-
+        if (row == nullptr)
+        {
             mysql_free_result(result);
+            return crow::response(404, "User not found");
+        }
 
-            // Build the audit description.
-            bool fields_changed = false;
+        unsigned long* lengths = mysql_fetch_lengths(result);
 
-            std::string activity_description = "User: " + previous_username;
+        if (lengths == nullptr)
+        {
+            mysql_free_result(result);
+            return crow::response(500, "Failed to read existing user details");
+        }
 
-            if (previous_full_name != full_name)
-            {
-                activity_description +=
-                    "\nFull name: " + previous_full_name +
-                    " → " + full_name;
+        std::string previous_full_name(row[0], lengths[0]);
+        std::string previous_username(row[1], lengths[1]);
+        std::string previous_role(row[2], lengths[2]);
+        std::string previous_phone_number(row[3], lengths[3]);
 
-                fields_changed = true;
-            }
+        mysql_free_result(result);
 
-            if (previous_username != username)
-            {
-                activity_description +=
-                    "\nUsername: " + previous_username +
-                    " → " + username;
+        // Build activity description.
+        bool fields_changed = false;
 
-                fields_changed = true;
-            }
+        std::string activity_description = "User: " + previous_username;
 
-            if (previous_role != new_role)
-            {
-                activity_description +=
-                    "\nRole: " + previous_role +
-                    " → " + new_role;
+        if (previous_full_name != full_name)
+        {
+            activity_description +=
+                "\nFull name: " + previous_full_name +
+                " → " + full_name;
 
-                fields_changed = true;
-            }
+            fields_changed = true;
+        }
 
-            if (previous_phone_number != phone_number)
-            {
-                activity_description +=
-                    "\nPhone number: " + previous_phone_number +
-                    " → " + phone_number;
+        if (previous_username != username)
+        {
+            activity_description +=
+                "\nUsername: " + previous_username +
+                " → " + username;
 
-                fields_changed = true;
-            }
+            fields_changed = true;
+        }
 
-            // Update the user.
-            const char* query =
-                "UPDATE users SET full_name = ?, username = ?, "
-                "role = ?, phone_number = ? WHERE user_id = ?";
+        if (previous_role != new_role)
+        {
+            activity_description +=
+                "\nRole: " + previous_role +
+                " → " + new_role;
 
-            MYSQL_STMT* statement = mysql_stmt_init(connection);
+            fields_changed = true;
+        }
 
-            if (statement == nullptr)
-            {
-                return crow::response(500, "Failed to initialize database statement");
-            }
+        if (previous_phone_number != phone_number)
+        {
+            activity_description +=
+                "\nPhone number: " + previous_phone_number +
+                " → " + phone_number;
 
-            if (mysql_stmt_prepare(
-                statement,
-                query,
-                static_cast<unsigned long>(strlen(query))) != 0)
-            {
-                std::cerr << "Failed to prepare user update: "
-                        << mysql_stmt_error(statement)
-                        << std::endl;
+            fields_changed = true;
+        }
 
-                mysql_stmt_close(statement);
+        // Update the user.
+        const char* query =
+            "UPDATE users SET full_name = ?, username = ?, "
+            "role = ?, phone_number = ? WHERE user_id = ?";
 
-                return crow::response(500, "Failed to prepare user update");
-            }
+        MYSQL_STMT* statement = mysql_stmt_init(connection);
 
-            unsigned long full_name_length =
-                static_cast<unsigned long>(full_name.length());
+        if (statement == nullptr)
+        {
+            return crow::response(500, "Failed to initialize database statement");
+        }
 
-            unsigned long username_length =
-                static_cast<unsigned long>(username.length());
-
-            unsigned long role_length =
-                static_cast<unsigned long>(new_role.length());
-
-            unsigned long phone_length =
-                static_cast<unsigned long>(phone_number.length());
-
-            MYSQL_BIND params[5]{};
-
-            params[0].buffer_type = MYSQL_TYPE_STRING;
-            params[0].buffer = full_name.data();
-            params[0].buffer_length = full_name_length;
-            params[0].length = &full_name_length;
-
-            params[1].buffer_type = MYSQL_TYPE_STRING;
-            params[1].buffer = username.data();
-            params[1].buffer_length = username_length;
-            params[1].length = &username_length;
-
-            params[2].buffer_type = MYSQL_TYPE_STRING;
-            params[2].buffer = new_role.data();
-            params[2].buffer_length = role_length;
-            params[2].length = &role_length;
-
-            params[3].buffer_type = MYSQL_TYPE_STRING;
-            params[3].buffer = phone_number.data();
-            params[3].buffer_length = phone_length;
-            params[3].length = &phone_length;
-
-            params[4].buffer_type = MYSQL_TYPE_LONG;
-            params[4].buffer = &target_user_id;
-
-            if (mysql_stmt_bind_param(statement, params) != 0)
-            {
-                std::cerr << "Failed to bind user update parameters: "
-                        << mysql_stmt_error(statement)
-                        << std::endl;
-
-                mysql_stmt_close(statement);
-
-                return crow::response(500, "Failed to bind user update parameters");
-            }
-
-            if (mysql_stmt_execute(statement) != 0)
-            {
-                unsigned int error_code = mysql_stmt_errno(statement);
-
-                std::cerr << "Failed to update user: "
-                          << mysql_stmt_error(statement)
-                          << std::endl;
-
-                mysql_stmt_close(statement);
-
-                if (error_code == 1062)
-                {
-                    return crow::response(409, "Username already exists");
-                }
-
-                return crow::response(500, "Failed to update user");
-            }
+        if (mysql_stmt_prepare(
+            statement,
+            query,
+            static_cast<unsigned long>(strlen(query))) != 0)
+        {
+            std::cerr << "Failed to prepare user update: "
+                      << mysql_stmt_error(statement)
+                      << std::endl;
 
             mysql_stmt_close(statement);
 
-            // Record the activity only when something actually changed.
-            if (fields_changed)
+            return crow::response(500, "Failed to prepare user update");
+        }
+
+        unsigned long full_name_length =
+            static_cast<unsigned long>(full_name.length());
+
+        unsigned long username_length =
+            static_cast<unsigned long>(username.length());
+
+        unsigned long role_length =
+            static_cast<unsigned long>(new_role.length());
+
+        unsigned long phone_length =
+            static_cast<unsigned long>(phone_number.length());
+
+        MYSQL_BIND params[5]{};
+
+        params[0].buffer_type = MYSQL_TYPE_STRING;
+        params[0].buffer = full_name.data();
+        params[0].buffer_length = full_name_length;
+        params[0].length = &full_name_length;
+
+        params[1].buffer_type = MYSQL_TYPE_STRING;
+        params[1].buffer = username.data();
+        params[1].buffer_length = username_length;
+        params[1].length = &username_length;
+
+        params[2].buffer_type = MYSQL_TYPE_STRING;
+        params[2].buffer = new_role.data();
+        params[2].buffer_length = role_length;
+        params[2].length = &role_length;
+
+        params[3].buffer_type = MYSQL_TYPE_STRING;
+        params[3].buffer = phone_number.data();
+        params[3].buffer_length = phone_length;
+        params[3].length = &phone_length;
+
+        params[4].buffer_type = MYSQL_TYPE_LONG;
+        params[4].buffer = &target_user_id;
+
+        if (mysql_stmt_bind_param(statement, params) != 0)
+        {
+            std::cerr << "Failed to bind user update parameters: "
+                      << mysql_stmt_error(statement)
+                      << std::endl;
+
+            mysql_stmt_close(statement);
+
+            return crow::response(500, "Failed to bind user update parameters");
+        }
+
+        if (mysql_stmt_execute(statement) != 0)
+        {
+            unsigned int error_code = mysql_stmt_errno(statement);
+
+            std::cerr << "Failed to update user: "
+                      << mysql_stmt_error(statement)
+                      << std::endl;
+
+            mysql_stmt_close(statement);
+
+            if (error_code == 1062)
             {
-                logActivity(
-                    connection,
-                    user_id,
-                    0,
-                    "",
-                    "user_update",
-                    activity_description
-                );
+                return crow::response(409, "Username already exists");
             }
 
-            return crow::response(200, "User updated successfully");
-        });
+            return crow::response(500, "Failed to update user");
+        }
 
+        mysql_stmt_close(statement);
+
+        // Record the activity only when something actually changed.
+        if (fields_changed)
+        {
+            logActivity(
+                connection,
+                user_id,
+                0,
+                "",
+                "user_update",
+                activity_description
+            );
+        }
+
+        return crow::response(200, "User updated successfully");
+    });
 
     // Password reset for users by admin
     CROW_ROUTE(app, "/users/<int>/reset-password").methods(crow::HTTPMethod::POST)
@@ -6565,7 +6576,6 @@ int main()
 
         return crow::response(200, response);
     });
-
 
     // Deactivate users
     CROW_ROUTE(app, "/users/<int>").methods(crow::HTTPMethod::Delete)
@@ -7003,10 +7013,10 @@ int main()
         return crow::response(200, "User activated successfully");
     });
 
+    // ACTIVITY PAGE
 
     // Activity logs
-    CROW_ROUTE(app, "/activity-logs").methods(crow::HTTPMethod::Get)
-    ([](const crow::request& req)
+    CROW_ROUTE(app, "/activity-logs")([](const crow::request& req)
     {
         DatabaseConnection db;
 
