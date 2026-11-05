@@ -18,6 +18,7 @@ function setupNavigation() {
         admin: `
             <a href="transactions.html">Transactions</a>
             <a href="activity.html">Activity</a>
+            <a href="notifications.html">Notifications</a>
             <a href="reports.html">Reports</a>
             <a href="users.html">User Management</a>
             <a href="trash.html">Trash</a>
