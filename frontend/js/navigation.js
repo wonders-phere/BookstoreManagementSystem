@@ -12,23 +12,24 @@ function setupNavigation() {
     const commonLinks = `
         <a href="dashboard.html">Dashboard</a>
         <a href="books.html">Books</a>
-        <a href="notifications.html">Notifications</a>
     `;
 
     const roleLinks = {
         admin: `
             <a href="transactions.html">Transactions</a>
+            <a href="activity.html">Activity</a>
             <a href="reports.html">Reports</a>
             <a href="users.html">User Management</a>
-            <a href="settings.html">Settings</a>
-            <a href="activity.html">Activity</a>
             <a href="trash.html">Trash</a>
+            <a href="settings.html">Settings</a>
         `,
         cashier: `
             <a href="transactions.html">Transactions</a>
+            <a href="notifications.html">Notifications</a>
             <a href="reports.html">Reports</a>
         `,
         storekeeper: `
+            <a href="notifications.html">Notifications</a>
             <a href="reports.html">Reports</a>
             <a href="trash.html">Trash</a>
         `
