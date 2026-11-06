@@ -219,7 +219,7 @@ async function loadDailySalesReport() {
             : "";
 
         status.textContent =
-            `Report date: ${report.report_date}` +
+            `Date: ${report.report_date}` +
             (reportTime ? ` | Time: ${reportTime}` : "");
 
         if (!report.items || report.items.length === 0) {
@@ -227,7 +227,7 @@ async function loadDailySalesReport() {
             const cell = document.createElement("td");
 
             cell.colSpan = 4;
-            cell.textContent = "No sales recorded for this report.";
+            cell.textContent = "No sales recorded for today.";
 
             row.appendChild(cell);
             tableBody.appendChild(row);
