@@ -107,68 +107,73 @@ The application follows a client-server architecture.
 The frontend communicates with the C++ backend through HTTP requests, while the backend accesses the MySQL database using MariaDB Connector/C.
 
 ## Project Structure
-The project is organized into separate directories for the frontend, backend and database components.
+The project is organized into separate directories for the frontend, backend, and database components.
 
+```text
 BookstoreManagementSystem/
 │
 ├── backend/
-    ├── build/
-    ├── Include/
+│   ├── build/
+│   ├── Include/
 │   ├── src/
 │   │   ├── formatting.h
-|   |   └── main.cpp
+│   │   └── main.cpp
 │   ├── CMakeLists.txt
-│   └── readme.md
+│   ├── README.md
+│   └── tests/
+│       ├── formatting_test.cpp
+│       └── README.md
 │
 ├── database/
 │   └── schema.sql
-
+│
 ├── docs/
 │
 ├── frontend/
 │   ├── css/
-        ├── activity.css
-        ├── books.css
-        ├── change-password.css
-        ├── dashboard.css
-        ├── login.css
-        ├── notifications.css
-        ├── reports.css
-        ├── settings.css
-        ├── style.css
-        ├── transactions.css
-        ├── trash.css
-        └── users.css
-    ├── js/
-        ├── activity.js
-        ├── app.js
-        ├── books.js
-        ├── change-password.js
-        ├── dashboard.js
-        ├── navigation.js
-        ├── notifications.js
-        ├── password-toggle.js
-        ├── reports.js
-        ├── settings.js
-        ├── toast.js
-        ├── transactions.js
-        ├── trash.js
-        └── users.js
-    ├── activity.html
-    ├── books.html
-    ├── change-password.html
-    ├── dashboard.html
-    ├── index.html
-    ├── notifications.html
-    ├── reports.html
-    ├── settings.html
-    ├── transactions.html
-    ├── trash.html
-    └── users.html
-├── tests/
-    ├── formatting_test.cpp
-    └── readme.md
+│   │   ├── activity.css
+│   │   ├── books.css
+│   │   ├── change-password.css
+│   │   ├── dashboard.css
+│   │   ├── login.css
+│   │   ├── notifications.css
+│   │   ├── reports.css
+│   │   ├── settings.css
+│   │   ├── style.css
+│   │   ├── transactions.css
+│   │   ├── trash.css
+│   │   └── users.css
+│   │
+│   ├── js/
+│   │   ├── activity.js
+│   │   ├── app.js
+│   │   ├── books.js
+│   │   ├── change-password.js
+│   │   ├── dashboard.js
+│   │   ├── navigation.js
+│   │   ├── notifications.js
+│   │   ├── password-toggle.js
+│   │   ├── reports.js
+│   │   ├── settings.js
+│   │   ├── toast.js
+│   │   ├── transactions.js
+│   │   ├── trash.js
+│   │   └── users.js
+│   │
+│   ├── activity.html
+│   ├── books.html
+│   ├── change-password.html
+│   ├── dashboard.html
+│   ├── index.html
+│   ├── notifications.html
+│   ├── reports.html
+│   ├── settings.html
+│   ├── transactions.html
+│   ├── trash.html
+│   └── users.html
+│
 └── README.md
+```
 
 
 ## Installation and Setup
@@ -232,6 +237,5 @@ Potential areas for further development include:
 - Improve system performance and security.
 
 ## Author
-**Wonder Sphere**
-Computer Engineering Student @ FUTA
-github profile: https://github.com/wonders-phere
+- **Name:** Wonder Sphere
+- **GitHub:** [wonders-phere](https://github.com/wonders-phere)
