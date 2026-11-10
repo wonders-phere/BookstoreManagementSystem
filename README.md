@@ -207,12 +207,29 @@ $env:BOOKSTORE_DB_PASSWORD = "your_database_password"
 
 ## Future Improvements
 Potential areas for further development include:
-- Enhanced data visualization and analytics.
-- Exporting reports into additional file formats.
-- Improved system performance and security.
-- Additional reporting and inventory management capabilities.
-- 
 
+### Reports and Analytics
+- Enhance data visualization and analytics.
+- Export reports into additional file formats.
+- Make the admin reports page exclude the day's sales until the end-of-day time to improve data and report integrity.
+- Add more reporting capabilities.
+
+### Inventory and Activity Management
+- Add an `is_deleted` column to the books table. This will allow books with existing transactions to be removed from the Trash page without affecting their transaction records.
+- Clean up the Activity page by displaying only the month's or last 30 days' activity records, reducing the amount of content users have to scroll through.
+- Add more inventory management capabilities.
+
+### User and Transaction Management
+- Integrate an emailing service to send temporary passwords or account activation links to new users.
+- Add a dispute page where cashiers can request transaction reversals, subject to admin approval. This will be useful when customers return books after purchase.
+
+### User Interface
+- Improve the overall system UI.
+- Add colours and formatting to make the system look and feel more lively.
+- Make the dashboard more lively by displaying relevant and important information.
+
+### General Improvements
+- Improve system performance and security.
 
 ## Author
 **Wonder Sphere**
